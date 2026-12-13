@@ -3,6 +3,7 @@
 local scenes = require("core.scenes")
 local util = require("core.util")
 local A = require("game.assets")
+local cutscene = require("scenes.cutscene")
 
 local M = {}
 
@@ -38,17 +39,24 @@ function M.select(i)
       say("NO SAVED GAME")
     end
   elseif i == 3 then
-    scenes.push(require("scenes.textscreen"), { title = "INSTRUCTIONS", file = "HELPME.DOC" })
+    if not cutscene.play("INSTRUCT.0SC", nil, true) then
+      scenes.push(require("scenes.textscreen"), { title = "INSTRUCTIONS", file = "HELPME.DOC" })
+    end
   elseif i == 4 then
     scenes.push(require("scenes.options"))
   elseif i == 5 then
-    scenes.push(require("scenes.textscreen"), { title = "ORDER INFO", file = "ORDER.DOC" })
+    if not cutscene.play("ORDER.0SC", nil, true) then
+      scenes.push(require("scenes.textscreen"), { title = "ORDER INFO", file = "ORDER.DOC" })
+    end
   elseif i == 6 then
-    if jazz.can_exit() then jazz.quit() end
+    -- The original's goodbye screen, then out.
+    if jazz.can_exit() then cutscene.play("END.0SC", function() jazz.quit() end, true) end
   end
 end
 
 function M.update()
+  jazz.music("MENUSNG.PSM")   -- (back from a scene that changed it)
+  jazz.fade(1)
   if M.message_t > 0 then M.message_t = M.message_t - 1 end
   if util.repeated("up") then M.option = (M.option + 4) % 6 + 1 end
   if util.repeated("down") then M.option = M.option % 6 + 1 end

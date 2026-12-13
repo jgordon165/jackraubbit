@@ -119,6 +119,7 @@ endfunction()
 add_library(jr_formats STATIC
     src/formats/reader.cpp
     src/formats/jazz.cpp
+    src/formats/scene.cpp
     src/formats/datadir.cpp
     src/formats/fsx.cpp)
 target_include_directories(jr_formats PUBLIC src)

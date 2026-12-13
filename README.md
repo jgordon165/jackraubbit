@@ -12,7 +12,10 @@ Early. What works today:
 
 - The original's files, decoded and checked against the shareware release (`src/formats/`, `docs/formats.md`): tilesets, levels, tile masks, sprites, animations, events, paths, bullets, menus, the panel, fonts, planet names and sound effects
 - Music: the original's PSM songs (Epic MegaGames MASI modules) through libxmp, where the original plays them: the menu theme and each level's own song (faster while Jazz has fast feet)
-- The original main menu (its picture and highlight), the episode menu (with each episode's picture; episodes not in your data are dimmed) and the difficulty menu (Easy, Medium, Hard, Turbo)
+- The original's cutscenes (`.0SC`), animated, with their texts, music and sounds: the STARTUP intro before the menu, Instructions and Order Info, LEVEL CLEAR after a level, the episode's ending story, and the goodbye screen on Exit Game
+- "Now approaching": the world's planet growing out of the dark before its first level
+- The end of a level: time bonus counted into the score, enemies %, items %, perfect, score, then the white-out
+- The original main menu (its picture and highlight), the episode menu (with each episode's picture; episodes not in your data are dimmed) and the difficulty menu (Easy, Medium, Hard, Turbo), Jazz's face dissolving into the next as the difficulty changes
 - Levels, played in the original's 64 steps a second and its fixed point: Jazz's walking, running, jumping (higher when running), falling, swimming, looking up and down, slopes and one-way floors, springs, floating, belts, warps and spikes; hits, death and lives
 - The sky (its palette and the sun or moon), the parallax and diagonal backgrounds, and every colour cycle the original runs
 - Events: enemies that walk, follow paths, swing, chase, fly and shoot; pick-ups (gems, carrots, extra lives, ammo, rapid fire, fast feet, shields, the airboard, invincibility, checkpoints); moving platforms and bridges; destructible blocks; the level end
@@ -21,7 +24,7 @@ Early. What works today:
 - Level to level by the links in each level, to the end of the episode; a saved game (the level reached) for Load Game
 - Setup options (music and sound volume) saved between runs
 
-Still to come (roughly in order): the `.0SC` scenes (intro, instructions, order info, level ends), the guardians at the end of each episode, thrown bullets, birds, the bonus stages, the demos and the original's options menus. `docs/formats.md` lists what is known and what isn't yet.
+Still to come (roughly in order): the guardians at the end of each episode, thrown bullets, birds, the bonus stages, the demos and the original's options menus. `docs/formats.md` lists what is known and what isn't yet.
 
 ## Running
 

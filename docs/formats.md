@@ -149,8 +149,42 @@ use the other.
 
 ## PLANET.xxx
 
-2 bytes, then the world's name (length byte + text), then its picture (not
-read yet).
+`u16` id (the planet; worlds on the same planet share it, so "now
+approaching" shows only on arriving), the name (length byte + text), a raw
+768-byte palette, then the planet: 64 × 55 pixels, colour 0 transparent.
+
+## *.0SC — cutscenes
+
+`Digital Dimensions` `1A`, `u32` offset of the data table, `u16` page count,
+then a `u32` offset per page. At the data offset: `u16` items − 1, then a
+`u32` offset per item. Each data item starts with a `u16`:
+
+- `AN`: an animation. `u16`, `u16`, then tagged parts: `SL` (a `u16`, a count
+  and that many length-prefixed sound names, played at 11 025 Hz) and `PL`:
+  `u16`, a raw palette, then blocks of `u16` tag + `u16` size: `11` the
+  first picture (RLE codes, no size in front), `1L` a first picture in the
+  column format below, `FF` and `][` frames, `RR` loop it, `ST` the last
+  frame's sound (`u8` number, 2 bytes), `00` padding (zero longs), `_E` the
+  end. `RN`, `RB`, `RL`, `MX` and `RC` are other frame kinds, not decoded.
+- anything else is that item's length: a type byte 3–7 makes it a picture
+  (`u16` width, then `u8` height for 3 or `u16` for 4–7; 3–4 are RLE codes
+  with no size, 5–7 RLE codes over the width and height too); other types
+  are a palette whose RLE block starts at the length itself.
+
+Frames only change what moves: `][` frames are runs of columns (`7F` `u16`
+`c`: that many columns filled with `c` to the bottom; `FF` `u16`: skip;
+`80`+n: skip n + 1; `40`+n `c`: fill n + 1 columns; else n + 1 raw column
+colours, `FF` meaning unchanged). `FF` frames alternate skipped and drawn
+runs along the rows (copy, copy from the row above, fill).
+
+A page is a script: `50`, `u16` id, `u16` palette (a data item), then
+commands until the next `50`: `L` background (x, y, picture), `A6` animation
+(`u32` loops, `u16` speed: frames a second × 256, `u16` item), `A7` go on
+when it ends, `]` seconds to show (0 = until a key), `*` music, `-` / `Q`
+stop it, `X` define a font (id, name), `F` font, `G` position, `W` text box,
+`J` alignment, `A` colour (added to the glyphs'), `DB` shadow, `_` line
+spacing, `^` / `@` a line of text (glyph numbers; `8A`, `8B` the page count
+and number), `B1` fade time, `?` transition, `#` a yes / no page.
 
 ## Music: *.PSM
 
@@ -158,7 +192,5 @@ Epic MegaGames MASI modules, played with libxmp.
 
 ## Still to come
 
-- `*.0SC` scenes (the intro, instructions, order screens, level ends): their
-  layout is not decoded yet; the menus show HELPME.DOC and ORDER.DOC instead.
 - `BONUSMAP.xxx` / `BONUS.000` (the 3D bonus stages), `MACRO.n` (the demos).
 - The guardians (movements 41 and 60) and thrown bullets (behaviour 4).

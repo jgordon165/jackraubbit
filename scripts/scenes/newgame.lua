@@ -26,6 +26,15 @@ function M.enter()
   M.exists = {}
   for ep = 1, 10 do M.exists[ep] = jazz.data_has(M.first_level(ep)) end
   M.difficulty = settings.difficulty
+  M.prev_difficulty, M.change_t = M.difficulty, 99
+end
+
+-- Moving between difficulties dissolves one face into the next.
+local DISSOLVE_STEPS = 16
+local function set_difficulty(d)
+  M.prev_difficulty = M.change_t < DISSOLVE_STEPS and M.prev_difficulty or M.difficulty
+  M.difficulty = d
+  M.change_t = 0
 end
 
 function M.update()
@@ -36,12 +45,13 @@ function M.update()
     if util.pressed("ok") and M.exists[M.episode] then M.stage = "difficulty" end
   else
     if util.pressed("back") then M.stage = "episode"; return end
-    if util.repeated("up") then M.difficulty = (M.difficulty + 3) % 4 end
-    if util.repeated("down") then M.difficulty = (M.difficulty + 1) % 4 end
+    M.change_t = M.change_t + 1
+    if util.repeated("up") then set_difficulty((M.difficulty + 3) % 4) end
+    if util.repeated("down") then set_difficulty((M.difficulty + 1) % 4) end
     if util.pressed("ok") then
       settings.difficulty = M.difficulty
       settings.save()
-      scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty })
+      scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty, episode = M.episode })
     end
   end
 end
@@ -76,10 +86,15 @@ function M.draw()
     end
     if A.menu then
       -- Jazz's face for each difficulty: a quarter of the picture.
-      local d = M.difficulty
-      jazz.clip(160, 50, 160, 100)
-      jazz.image(A.menu.difficulty, 160 - (d & 1) * 160, 50 - (d & 2) * 50)
-      jazz.clip()
+      local d, pd = M.difficulty, M.prev_difficulty
+      if M.change_t < DISSOLVE_STEPS and pd ~= d then
+        jazz.dissolve(A.menu.difficulty, A.menu.difficulty, 160, 50, M.change_t / DISSOLVE_STEPS,
+                      (pd & 1) * 160, (pd & 2) * 50, (d & 1) * 160, (d & 2) * 50, 160, 100)
+      else
+        jazz.clip(160, 50, 160, 100)
+        jazz.image(A.menu.difficulty, 160 - (d & 1) * 160, 50 - (d & 2) * 50)
+        jazz.clip()
+      end
     end
   end
   jazz.text(f, "esc", 4, 200 - 12)
