@@ -141,6 +141,7 @@ function M.update()
     if util.pressed("back") then M.menu = nil; return end
     if util.repeated("up") or util.repeated("down") then M.menu = 3 - M.menu end
     if util.pressed("ok") then
+      util.confirm_sound()
       if M.menu == 1 then M.menu = nil else scenes.switch(require("scenes.mainmenu")) end
     end
     return

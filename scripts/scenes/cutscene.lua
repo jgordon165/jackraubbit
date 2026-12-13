@@ -59,21 +59,28 @@ function M.turn(d)
   M:new_page()
 end
 
+-- Keys do nothing for the first moments of a page, so a key still held or
+-- mashed from the level doesn't skip it.
+local LOCKOUT_MS = 600
+
 function M.update()
   M.ms = M.ms + 1000 / 64
   local pg = M.sc.pages[M.index]
-  if util.pressed("back") or (pg.yes_no and jazz.pressed("N")) or jazz.pressed("mouse_right") then
+  if M.ms - M.page_ms < LOCKOUT_MS then
+    M.step_anim(pg)
+    return
+  end
+  if util.pressed("leave") or (pg.yes_no and jazz.pressed("N")) or jazz.pressed("mouse_right") then
     if pg.stop_music then jazz.music_stop() end
     done()
     return
   end
   local fwd, back
   if pg.yes_no then
-    fwd = util.pressed("ok") or jazz.pressed("Y")
+    fwd = util.pressed("advance") or jazz.pressed("Y")
   else
-    back = util.pressed("left") or util.pressed("up")
-    fwd = util.pressed("right") or util.pressed("down") or util.pressed("ok") or util.pressed("fire")
-      or jazz.pressed("mouse_left")
+    back = util.pressed("retreat")
+    fwd = util.pressed("advance") or jazz.pressed("mouse_left")
   end
   if (back and M.index > 1) then M.turn(-1); return end
   local elapsed = M.ms - M.page_ms
@@ -81,7 +88,11 @@ function M.update()
     M.turn(1)
     return
   end
-  -- The animation, frame by frame at its own speed.
+  M.step_anim(pg)
+end
+
+-- The animation, frame by frame at its own speed.
+function M.step_anim(pg)
   local a = pg.anim >= 0 and M.sc.anims[pg.anim]
   if a and #M.sc.pages[M.index].backgrounds == 0 and M.ms >= M.next_frame_at then
     local per = (pg.anim_speed >> 8) > 0 and 1000 / (pg.anim_speed >> 8) or 100

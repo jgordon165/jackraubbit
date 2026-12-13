@@ -19,7 +19,8 @@ end
 
 function M.update()
   M.ms = M.ms + 1000 / 64
-  if util.pressed("back") or util.pressed("ok") or util.pressed("fire") or M.ms >= 4096 + 256 then
+  -- (Keys only after a moment, and not jump or fire: see cutscene.lua.)
+  if (M.ms > 600 and (util.pressed("leave") or util.pressed("advance"))) or M.ms >= 4096 + 256 then
     M.after()
   end
 end

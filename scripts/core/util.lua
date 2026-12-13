@@ -32,9 +32,23 @@ local KEYS = {
   ok = { "Return", "Keypad Enter", "Space", "Left Alt", "pad_a", "pad_start" },
   back = { "Escape", "pad_b", "pad_back", "Left Ctrl" },
   pause = { "P", "Pause" },
+  -- Cutscenes: the original pages on Enter and the arrows only, so mashing
+  -- jump or fire at a level's end doesn't skip them. (The Xbox 360's A
+  -- arrives as Alt: it pages there.)
+  advance = { "Return", "Keypad Enter", "Right", "Down", "pad_a", "pad_start" },
+  retreat = { "Left", "Up" },
+  leave = { "Escape", "pad_back" },
   menu = { "Escape", "pad_start" },
 }
 M.KEYS = KEYS
+
+if jazz and jazz.platform == "xenon" then table.insert(KEYS.advance, "Left Alt") end
+
+-- The original's menu sound (SOUNDS.000's ORB10S), on choosing an entry.
+function M.confirm_sound()
+  local id = jazz.sound("ORB10S", 11025)
+  if id then jazz.play(id, 1.0, 0) end
+end
 
 function M.held(action)
   for _, k in ipairs(KEYS[action]) do if jazz.held(k) then return true end end

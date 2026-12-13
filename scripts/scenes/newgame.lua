@@ -32,6 +32,7 @@ end
 -- Moving between difficulties dissolves one face into the next.
 local DISSOLVE_STEPS = 16
 local function set_difficulty(d)
+  util.confirm_sound()
   M.prev_difficulty = M.change_t < DISSOLVE_STEPS and M.prev_difficulty or M.difficulty
   M.difficulty = d
   M.change_t = 0
@@ -42,13 +43,18 @@ function M.update()
     if util.pressed("back") then scenes.pop(); return end
     if util.repeated("up") then M.episode = (M.episode + 8) % 10 + 1 end
     if util.repeated("down") then M.episode = M.episode % 10 + 1 end
-    if util.pressed("ok") and M.exists[M.episode] then M.stage = "difficulty" end
+    if util.pressed("ok") and M.exists[M.episode] then
+      util.confirm_sound()
+      M.stage = "difficulty"
+      M.change_t = 99
+    end
   else
     if util.pressed("back") then M.stage = "episode"; return end
     M.change_t = M.change_t + 1
     if util.repeated("up") then set_difficulty((M.difficulty + 3) % 4) end
     if util.repeated("down") then set_difficulty((M.difficulty + 1) % 4) end
     if util.pressed("ok") then
+      util.confirm_sound()
       settings.difficulty = M.difficulty
       settings.save()
       scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty, episode = M.episode })
