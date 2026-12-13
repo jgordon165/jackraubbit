@@ -1,0 +1,33 @@
+# Build output
+build/
+build-*/
+out/
+.vs/
+*.user
+.deps/
+stage/
+dist/
+
+# Original game data is NEVER committed. Point the engine at your own copy
+# with --data <path>. These patterns are a safety net in case files get
+# copied into the tree by accident.
+data/
+JAZZ/
+jazz/
+*.EXE
+*.exe
+*.zip
+*.PSM
+*.psm
+*.0SC
+*.0FN
+*.[0-9][0-9][0-9]
+!assets/**
+
+# Screenshots and extracted assets come from the game data too.
+*.bmp
+extract/
+re/output/
+
+__pycache__/
+*.pyc
