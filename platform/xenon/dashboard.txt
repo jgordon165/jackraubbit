@@ -1,0 +1,25 @@
+# What EXIT GAME on Jackraubbit's main menu does on the Xbox 360: exit commands, one
+# per line, tried in order. (Whatever starts jackraubbit.xex can give them on the
+# command line instead, which then wins over this file:
+#   jackraubbit.xex --exit "launch Usb0:\Aurora\default.xex; dashboard")
+#
+#   back            go back to whatever started Jackraubbit (Aurora, say): the
+#                   .xex on the USB sticks or the hard drive with the title
+#                   ID the console gives for it (Aurora runs as 0), whatever
+#                   it's called and wherever it is. jackraubbit.log lists what it
+#                   saw.
+#   launch <path>   start that .xex in Jackraubbit's place: Aurora, or any
+#                   homebrew (unsigned) .xex while the console's patches
+#                   (BadUpdate / FreeMyXe) are in place. If the file isn't
+#                   there, the next line is tried.
+#   dashboard       end the title: the console's default dashboard
+#
+# Drives: Usb0: Usb1: Usb2: Hdd: game: (the jackraubbit folder), or a full
+# \Device\... path. With no command that works: the default dashboard.
+# Examples:
+#   launch Usb0:\Aurora\default.xex
+#   launch Hdd:\Aurora\default.xex
+#   launch Usb0:\Apps\XeXMenu\default.xex
+
+back
+dashboard
