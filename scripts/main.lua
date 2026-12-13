@@ -12,7 +12,8 @@ function init()
     -- Straight into a level (--level LEVEL0.000; --autoplay runs right and jumps).
     scenes.switch(require("scenes.play"), { level = JR_LEVEL or "LEVEL0.000", difficulty = 1, autoplay = JR_AUTOPLAY })
   else
-    scenes.switch(require("scenes.mainmenu"))
+    -- The original's intro (STARTUP.0SC), then the main menu.
+    require("scenes.cutscene").play("STARTUP.0SC", function() scenes.switch(require("scenes.mainmenu")) end)
   end
 end
 

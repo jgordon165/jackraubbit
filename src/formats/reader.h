@@ -38,6 +38,7 @@ public:
     uint32_t u32();
     std::string str(size_t n);          // n raw bytes, cut at the first NUL
     std::string pstr(size_t field);     // length byte + text, in a `field`-byte area (length byte not counted)
+    std::string lstr();                 // length byte + text (any length)
     Bytes block(size_t n);
 
     // An RLE block (u16 size first), decoded to exactly `length` bytes

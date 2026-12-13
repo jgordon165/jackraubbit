@@ -7,6 +7,7 @@
 
 #include "formats/datadir.h"
 #include "formats/jazz.h"
+#include "formats/scene.h"
 #include "music.h"
 #include "xex_header.h"
 
@@ -185,6 +186,16 @@ static void test_level_header() {
     CHECK(!err.empty());
 }
 
+static void test_scene_garbage() {
+    Scene s;
+    CHECK(!decode_scene(Bytes(10, 0), s));
+    // A compacted frame: fill 2 columns with colour 7, skip, raw column.
+    SceneFrame f{']' | ('[' << 8), {0x41, 7, 0x80, 0x00, 9}, 0};
+    Bytes px(size_t(kSceneW) * kSceneH, 0);
+    apply_scene_frame(f, px.data());
+    CHECK(px[0] == 7 && px[1] == 7 && px[2] == 0 && px[3] == 9 && px[size_t(kSceneW) * 199 + 3] == 9);
+}
+
 static void test_music_rejects_garbage() {
     ModMusic m;
     std::vector<uint8_t> junk(64, 0x55);
@@ -249,6 +260,25 @@ static void test_real_data(const std::string& dir) {
     }
     Font lf;
     CHECK(decode_font_level(d.read("FONTS.000"), lf));
+    // Cutscenes: STARTUP.0SC's intro animation, and every scene decodes.
+    Scene sc;
+    std::string serr;
+    CHECK(decode_scene(d.read("STARTUP.0SC"), sc, &serr));
+    CHECK(!sc.pages.empty() && !sc.anims.empty());
+    for (const auto& [id, a] : sc.anims) {
+        CHECK(a.has_background && !a.frames.empty());
+        Bytes px = a.background;
+        for (const auto& f : a.frames) apply_scene_frame(f, px.data());
+    }
+    for (const auto& n : d.names()) {
+        if (n.size() > 4 && (n.substr(n.size() - 4) == ".0SC" || n.substr(n.size() - 4) == ".0sc")) {
+            Scene s2;
+            CHECK(decode_scene(d.read(n), s2));
+        }
+    }
+    Planet pl;
+    CHECK(decode_planet(d.read("PLANET.000"), pl));
+    CHECK(!pl.name.empty() && pl.image.pixels.size() == 64 * 55);
     // The menu song plays and makes sound.
     ModMusic mus;
     Bytes song = d.read("MENUSNG.PSM");
@@ -267,6 +297,7 @@ int main(int argc, char** argv) {
     test_sprites();
     test_font_sounds();
     test_level_header();
+    test_scene_garbage();
     test_music_rejects_garbage();
     test_xex_header();
     if (argc >= 3 && std::strcmp(argv[1], "--data") == 0) test_real_data(argv[2]);

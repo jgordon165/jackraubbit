@@ -9,6 +9,7 @@ local A = require("game.assets")
 local Level = require("game.level")
 local Player = require("game.player")
 local save = require("game.save")
+local cutscene = require("scenes.cutscene")
 
 local M = {}
 
@@ -22,7 +23,7 @@ end
 
 function M.enter(arg)
   A.load()
-  M.game = { difficulty = arg.difficulty or settings.difficulty }
+  M.game = { difficulty = arg.difficulty or settings.difficulty, episode = arg.episode }
   M.level_name = arg.level
   M.lvl = nil
   M.paused = false
@@ -56,10 +57,35 @@ function M.start_level()
     M.restore = nil
   end
   if not M.game.checkpoint then save.save(M.level_name, M.game.difficulty, p) end
+  if not M.game.episode then M.game.episode = lvl.world < 18 and lvl.world // 3 + 1 or 1 end
+  M.state = "approach"
+  -- A new world: "now approaching" its planet first.
+  local pl = not M.autoplay and jazz.load_planet(("%03d"):format(lvl.world))
+  if pl and pl.id ~= M.game.planet_id then
+    M.game.planet_id = pl.id
+    scenes.push(require("scenes.planet"), { planet = pl, after = function() scenes.pop(); M.begin() end })
+  else
+    M.begin()
+  end
+end
+
+function M.begin()
+  local lvl = M.lvl
   jazz.palette(lvl.palette)
   jazz.music(lvl.music)
   jazz.music_tempo(1.0)
   M.state = "play"
+end
+
+-- The episode is over: its ending scene (ENDE<n>.0SC), then "well done".
+function M.episode_end()
+  M.state = "ending"
+  jazz.music_stop()
+  cutscene.play(("ENDE%d.0SC"):format(M.game.episode or 1), function()
+    scenes.pop()
+    M.state = "episode_end"
+    M.t = 0
+  end, true)
 end
 
 local function input()
@@ -79,21 +105,22 @@ function M.next_level()
   local nl, nw = lvl.next_level, lvl.next_world
   if lvl.next_override then nl, nw = lvl.next_override[1], lvl.next_override[2] end
   M.game.checkpoint = nil
-  if nl == 99 or nw == 99 then
-    M.state = "episode_end"
+  local function go_on()
+    if nl == 99 or nw == 99 then M.episode_end(); return end
+    local name = ("LEVEL%d.%03d"):format(nl, nw)
+    if not jazz.data_has(name) then M.episode_end(); return end
+    M.level_name = name
+    M.state = "loading"
     M.t = 0
-    jazz.music_stop()
-    return
   end
-  local name = ("LEVEL%d.%03d"):format(nl, nw)
-  if not jazz.data_has(name) then
-    M.state = "episode_end"
-    M.t = 0
-    return
+  -- The level's end scene ("well done" with Jazz), unless off to a secret level.
+  if lvl.scene ~= "" and nl ~= 2 and not M.autoplay then
+    M.state = "scene"
+    jazz.flash(0)
+    cutscene.play(lvl.scene:upper(), function() scenes.pop(); go_on() end, true)
+  else
+    go_on()
   end
-  M.level_name = name
-  M.state = "loading"
-  M.t = 0
 end
 
 function M.update()
@@ -102,6 +129,7 @@ function M.update()
     if M.t >= 2 then M.start_level() end
     return
   end
+  if M.state ~= "play" and M.state ~= "game_over" and M.state ~= "episode_end" then return end
   if M.state == "game_over" or M.state == "episode_end" then
     if M.t > 64 and (util.pressed("ok") or util.pressed("back")) or M.t > 64 * 8 then
       scenes.switch(require("scenes.mainmenu"))
@@ -157,6 +185,7 @@ function M.draw()
     if M.state == "episode_end" then util.centre(f, "EPISODE COMPLETE", 160, 130) end
     return
   end
+  if M.state ~= "play" then jazz.clear(0); return end
   M.lvl:draw()
   if M.paused then util.centre(A.levelfont or f, "PAUSE", 160, 80) end
   if M.menu then

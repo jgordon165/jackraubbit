@@ -16,6 +16,7 @@ extern "C" {
 #include <memory>
 
 #include "formats/jazz.h"
+#include "formats/scene.h"
 
 namespace jackraubbit {
 
@@ -508,6 +509,217 @@ int l_draw_tile(lua_State* L) {
     return 0;
 }
 
+// ---- scenes and planets ----------------------------------------------------------------
+
+struct LoadedScene {
+    Scene scene;
+    Bytes scratch;   // the animation's picture so far, 320x200
+};
+std::vector<std::unique_ptr<LoadedScene>> g_scenes;   // id = index + 1
+
+// load_scene(name) -> table | nil, error: a .0SC cutscene (docs/formats.md).
+// Its pictures become image ids; texts are glyph strings for text_raw().
+int l_load_scene(lua_State* L) {
+    auto* e = E(L);
+    std::string name = luaL_checkstring(L, 1);
+    auto ls = std::make_unique<LoadedScene>();
+    std::string err;
+    if (!e->data.has(name) || !decode_scene(e->data.read(name), ls->scene, &err)) {
+        lua_pushnil(L); lua_pushstring(L, (name + ": " + (err.empty() ? "not found" : err)).c_str()); return 2;
+    }
+    ls->scratch.assign(size_t(kSceneW) * kSceneH, 0);
+    const Scene& sc = ls->scene;
+    g_scenes.push_back(std::move(ls));
+    lua_createtable(L, 0, 6);
+    set_int(L, "id", lua_Integer(g_scenes.size()));
+    lua_createtable(L, 0, int(sc.palettes.size()));
+    for (const auto& [id, pal] : sc.palettes) {
+        lua_pushlstring(L, reinterpret_cast<const char*>(pal.data()), pal.size());
+        lua_rawseti(L, -2, id);
+    }
+    lua_setfield(L, -2, "palettes");
+    lua_createtable(L, 0, int(sc.images.size()));
+    for (const auto& [id, im] : sc.images) { lua_pushinteger(L, add_image(im)); lua_rawseti(L, -2, id); }
+    lua_setfield(L, -2, "images");
+    lua_createtable(L, 0, int(sc.fonts.size()));
+    for (const auto& [id, f] : sc.fonts) { lua_pushstring(L, f.c_str()); lua_rawseti(L, -2, id); }
+    lua_setfield(L, -2, "fonts");
+    lua_createtable(L, 0, int(sc.anims.size()));
+    for (const auto& [id, a] : sc.anims) {
+        lua_createtable(L, 0, 4);
+        set_int(L, "frames", lua_Integer(a.frames.size()));
+        lua_pushboolean(L, a.has_background); lua_setfield(L, -2, "has_background");
+        lua_pushboolean(L, a.reverse); lua_setfield(L, -2, "reverse");
+        lua_createtable(L, int(a.sounds.size()), 0);
+        for (size_t i = 0; i < a.sounds.size(); ++i) { lua_pushstring(L, a.sounds[i].c_str()); lua_rawseti(L, -2, lua_Integer(i + 1)); }
+        lua_setfield(L, -2, "sounds");
+        lua_rawseti(L, -2, id);
+    }
+    lua_setfield(L, -2, "anims");
+    lua_createtable(L, int(sc.pages.size()), 0);
+    for (size_t i = 0; i < sc.pages.size(); ++i) {
+        const ScenePage& pg = sc.pages[i];
+        lua_createtable(L, 0, 12);
+        set_int(L, "palette", pg.palette); set_int(L, "anim", pg.anim); set_int(L, "anim_speed", pg.anim_speed);
+        set_int(L, "anim_loops", pg.anim_loops); set_int(L, "next_after_anim", pg.next_after_anim);
+        set_int(L, "time", pg.time); set_int(L, "fade", pg.fade); set_int(L, "transition", pg.transition);
+        set_str(L, "music", pg.music);
+        lua_pushboolean(L, pg.stop_music); lua_setfield(L, -2, "stop_music");
+        lua_pushboolean(L, pg.yes_no); lua_setfield(L, -2, "yes_no");
+        lua_createtable(L, int(pg.backgrounds.size()), 0);
+        for (size_t b = 0; b < pg.backgrounds.size(); ++b) {
+            lua_createtable(L, 0, 3);
+            set_int(L, "x", pg.backgrounds[b][0]); set_int(L, "y", pg.backgrounds[b][1]); set_int(L, "image", pg.backgrounds[b][2]);
+            lua_rawseti(L, -2, lua_Integer(b + 1));
+        }
+        lua_setfield(L, -2, "backgrounds");
+        lua_createtable(L, int(pg.texts.size()), 0);
+        for (size_t t = 0; t < pg.texts.size(); ++t) {
+            const SceneText& st = pg.texts[t];
+            lua_createtable(L, 0, 12);
+            lua_pushlstring(L, reinterpret_cast<const char*>(st.text.data()), st.text.size()); lua_setfield(L, -2, "text");
+            set_int(L, "align", st.alignment); set_int(L, "font", st.font);
+            set_int(L, "x", st.x); set_int(L, "y", st.y);
+            set_int(L, "rect_x", st.rect_x); set_int(L, "rect_y", st.rect_y); set_int(L, "rect_w", st.rect_w); set_int(L, "rect_h", st.rect_h);
+            set_int(L, "extra_line", st.extra_line); set_int(L, "colour", st.colour); set_int(L, "shadow", st.shadow);
+            lua_rawseti(L, -2, lua_Integer(t + 1));
+        }
+        lua_setfield(L, -2, "texts");
+        lua_rawseti(L, -2, lua_Integer(i + 1));
+    }
+    lua_setfield(L, -2, "pages");
+    return 1;
+}
+
+// scene_anim(scene, anim, n) -> drawn, sound: n = 0 starts the animation
+// over from its background; n >= 1 adds frame n; n < 0 changes nothing. The
+// picture so far is drawn full screen. sound: the frame's sound (1-based in the anim's list), or 0.
+int l_scene_anim(lua_State* L) {
+    auto* e = E(L);
+    lua_Integer sid = luaL_checkinteger(L, 1);
+    int aid = int(luaL_checkinteger(L, 2));
+    lua_Integer n = luaL_checkinteger(L, 3);
+    if (sid < 1 || sid > lua_Integer(g_scenes.size())) { lua_pushboolean(L, 0); lua_pushinteger(L, 0); return 2; }
+    LoadedScene& ls = *g_scenes[size_t(sid - 1)];
+    auto it = ls.scene.anims.find(aid);
+    if (it == ls.scene.anims.end()) { lua_pushboolean(L, 0); lua_pushinteger(L, 0); return 2; }
+    const SceneAnim& a = it->second;
+    int sound = 0;
+    if (n == 0) {
+        if (a.has_background) ls.scratch = a.background;
+        else std::fill(ls.scratch.begin(), ls.scratch.end(), uint8_t(0));
+    } else if (n > 0 && n <= lua_Integer(a.frames.size())) {
+        apply_scene_frame(a.frames[size_t(n - 1)], ls.scratch.data());
+        sound = a.frames[size_t(n - 1)].sound;
+    }
+    std::copy(ls.scratch.begin(), ls.scratch.end(), e->screen.px.begin());
+    lua_pushboolean(L, 1);
+    lua_pushinteger(L, sound);
+    return 2;
+}
+
+// text_raw(font, glyphs, x, y [, add [, remap]]) -> x after: a scene's text,
+// whose bytes are glyph numbers. add: added to every glyph colour; remap:
+// every glyph pixel that colour (shadows).
+int l_text_raw(lua_State* L) {
+    auto* e = E(L);
+    const Font* f = font_arg(L, 1);
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 2, &n);
+    int x = int(luaL_checknumber(L, 3)), y = int(luaL_checknumber(L, 4));
+    int add = int(luaL_optinteger(L, 5, 0)), remap = int(luaL_optinteger(L, 6, -1));
+    if (!f) { lua_pushinteger(L, x); return 1; }
+    uint8_t lut[256];
+    for (int i = 0; i < 256; ++i) lut[i] = uint8_t(i + add);
+    for (size_t i = 0; i < n; ++i) {
+        size_t g = uint8_t(s[i]);
+        if (g >= f->glyphs.size()) { x += f->space; continue; }
+        const Image& im = f->glyphs[g];
+        e->screen.image(im, x, y, 0, remap, add ? lut : nullptr);
+        x += im.width + 1;
+    }
+    lua_pushinteger(L, x);
+    return 1;
+}
+int l_text_raw_width(lua_State* L) {
+    const Font* f = font_arg(L, 1);
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 2, &n);
+    int w = 0;
+    if (f) for (size_t i = 0; i < n; ++i) {
+        size_t g = uint8_t(s[i]);
+        w += g >= f->glyphs.size() ? f->space : f->glyphs[g].width + 1;
+    }
+    lua_pushinteger(L, w);
+    lua_pushinteger(L, f ? f->line : 0);
+    return 2;
+}
+
+// load_planet(ext) -> {id, name, palette, image} | nil   (PLANET.<ext>)
+int l_load_planet(lua_State* L) {
+    auto* e = E(L);
+    std::string n = "PLANET." + std::string(luaL_checkstring(L, 1));
+    Planet p;
+    if (!e->data.has(n) || !decode_planet(e->data.read(n), p)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 4);
+    set_int(L, "id", p.id);
+    set_str(L, "name", p.name);
+    set_pal(L, "palette", p.palette);
+    set_int(L, "image", add_image(p.image));
+    return 1;
+}
+
+// image_scaled(id, cx, cy, scale): centred on (cx, cy), `scale` times its size.
+int l_image_scaled(lua_State* L) {
+    auto* e = E(L);
+    const Image* im = image_arg(L, 1);
+    if (!im || im->empty()) return 0;
+    int cx = int(luaL_checknumber(L, 2)), cy = int(luaL_checknumber(L, 3));
+    double sc = luaL_checknumber(L, 4);
+    if (sc <= 0.0) return 0;
+    int w = int(im->width * sc), h = int(im->height * sc);
+    int x0 = cx - w / 2, y0 = cy - h / 2;
+    Screen& s = e->screen;
+    for (int y = std::max(0, s.clip.y0 - y0); y < h && y0 + y < s.clip.y1; ++y) {
+        int sy = std::min(im->height - 1, int(y / sc));
+        for (int x = std::max(0, s.clip.x0 - x0); x < w && x0 + x < s.clip.x1; ++x) {
+            int sx = std::min(im->width - 1, int(x / sc));
+            uint8_t v = im->pixels[size_t(sy * im->width + sx)];
+            if (int(v) != im->key) s.px[size_t((y0 + y) * kScreenW + x0 + x)] = v;
+        }
+    }
+    return 0;
+}
+
+// dissolve(a, b, x, y, t): image a turning into image b (same size) at (x, y),
+// t from 0 (all a) to 1 (all b), pixel by pixel in a fixed scattered order.
+int l_dissolve(lua_State* L) {
+    auto* e = E(L);
+    const Image* a = image_arg(L, 1);
+    const Image* b = image_arg(L, 2);
+    if (!a || !b) return 0;
+    int x = int(luaL_checknumber(L, 3)), y = int(luaL_checknumber(L, 4));
+    int sx = int(luaL_optinteger(L, 6, 0)), sy = int(luaL_optinteger(L, 7, 0));
+    int sx2 = int(luaL_optinteger(L, 8, sx)), sy2 = int(luaL_optinteger(L, 9, sy));
+    int w = int(luaL_optinteger(L, 10, a->width)), h = int(luaL_optinteger(L, 11, a->height));
+    const int threshold = int(std::clamp(luaL_checknumber(L, 5), 0.0, 1.0) * 256.0);
+    Screen& s = e->screen;
+    for (int yy = 0; yy < h; ++yy)
+        for (int xx = 0; xx < w; ++xx) {
+            // A scattered order (a 16x16 hash), so the change speckles in.
+            uint32_t hsh = uint32_t(xx * 73856093u) ^ uint32_t(yy * 19349663u);
+            hsh = (hsh ^ (hsh >> 13)) * 0x5bd1e995u;
+            bool use_b = int((hsh >> 24) & 255) < threshold;
+            const Image* im = use_b ? b : a;
+            int ix = (use_b ? sx2 : sx) + xx, iy = (use_b ? sy2 : sy) + yy;
+            if (ix < 0 || iy < 0 || ix >= im->width || iy >= im->height) continue;
+            uint8_t v = im->pixels[size_t(iy * im->width + ix)];
+            if (int(v) == im->key) continue;
+            s.pixel(x + xx, y + yy, v);
+        }
+    return 0;
+}
+
 // ---- sound -------------------------------------------------------------------------------
 
 // sound(name, rate) -> id | nil: SOUNDS.000's effect `name`, played at `rate` Hz.
@@ -740,6 +952,8 @@ void register_lua_api(lua_State* L, Engine* e) {
         {"clear", l_clear}, {"rect", l_rect}, {"pixel", l_pixel}, {"clip", l_clip}, {"sys_text", l_sys_text},
         {"image", l_image}, {"image_info", l_image_info},
         {"load_menu", l_load_menu}, {"load_panel", l_load_panel},
+        {"load_scene", l_load_scene}, {"scene_anim", l_scene_anim}, {"text_raw", l_text_raw}, {"text_raw_width", l_text_raw_width},
+        {"load_planet", l_load_planet}, {"image_scaled", l_image_scaled}, {"dissolve", l_dissolve},
         {"font", l_font}, {"text", l_text}, {"text_size", l_text_size},
         {"load_level", l_load_level}, {"tile", l_tile}, {"set_tile", l_set_tile},
         {"mask_up", l_mask_up}, {"mask_down", l_mask_down}, {"spikes", l_spikes},

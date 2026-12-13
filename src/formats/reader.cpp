@@ -51,6 +51,11 @@ std::string Reader::pstr(size_t field) {
     return s;
 }
 
+std::string Reader::lstr() {
+    size_t len = u8();
+    return str(len);
+}
+
 Bytes Reader::block(size_t n) {
     Bytes b;
     size_t take = std::min(n, d_.size() - std::min(pos_, d_.size()));

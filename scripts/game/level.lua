@@ -821,11 +821,55 @@ end
 
 -- ---- the level's course ------------------------------------------------------------------
 
+-- The level is won: the statistics show, the time left counts into the
+-- score, then the screen whites out.
 function L:finish(ms)
   if self.ending then return end
   self.ending = true
   self.end_time = ms
-  self:play_level_sound(7)
+  self.time_bonus = -1
+  self.return_time = nil
+end
+
+-- One step of the end: count the time bonus into the score.
+function L:step_end(ms)
+  local p = self.player
+  if self.time_bonus == -1 then
+    local left = self.time_limit - ms
+    self.time_bonus = left > 0 and (left // 60000) * 100 or 0
+    local need = ({ [0] = self.enemies_easy, self.enemies_easy, self.enemies_hard, self.enemies_turbo })[self.difficulty] or 0
+    self.enemy_percent = need > 0 and math.min(100, (p.enemies * 100) // need) or 0
+    self.item_percent = self.items > 0 and math.min(100, (p.items * 100) // self.items) or 0
+    self.perfect = (self.enemy_percent == 100 and self.item_percent == 100) and 100 or 0
+  elseif self.time_bonus > 0 then
+    -- (The original counts one per frame at its speed: here one per step.)
+    p.score = p.score + 10
+    self.time_bonus = self.time_bonus - 1
+    local se = self.level_sounds[6]
+    if se and se > 0 and self.sound_ids[se] and not jazz.sound_playing(self.sound_ids[se]) then self:play_sound(se) end
+  end
+  if self.time_bonus == 0 and not self.return_time then
+    self.return_time = ms + L.T_END
+    self:play_level_sound(7)
+  end
+end
+
+function L:draw_stats()
+  local A = require("game.assets")
+  local util = require("core.util")
+  local f = A.levelfont
+  if not f then return end
+  local rows = {
+    { "time", self.time_bonus or 0, -60 }, { "enemies", self.enemy_percent or 0, -40, "%" },
+    { "items", self.item_percent or 0, -20, "%" }, { "perfect", self.perfect or 0, 0 },
+    { "score", self.player.score, 40 },
+  }
+  for _, r in ipairs(rows) do
+    local y = 100 + r[3]
+    jazz.text(f, r[1], 160 - 152, y)
+    util.number(f, math.max(0, r[2]), 160 + 124, y)
+    if r[4] then jazz.text(f, r[4], 160 + 124, y) end
+  end
 end
 
 -- One step (1/64 s). inp: the controls. Returns nil, or "dead", "done",
@@ -844,7 +888,10 @@ function L:step(inp)
   p:move(ms)
   local r = p:react(ms)
   if r == "dead" then return "dead" end
-  if self.ending and ms > self.end_time + L.T_END then return "done" end
+  if self.ending then
+    self:step_end(ms)
+    if self.return_time and ms > self.return_time then return "done" end
+  end
   if not self.ending and ms > self.time_limit and self.difficulty >= 2 then p:kill(ms) end
   -- The view follows Jazz, catching up when he's fast.
   local ovx, ovy = self.view_x, self.view_y
@@ -917,6 +964,7 @@ function L:apply_palette(ms)
   local white = 0
   if ms < L.T_START then white = 1 - ms / L.T_START end
   if self.white_until and ms < self.white_until then white = math.max(white, 0.7) end
+  if self.return_time then white = math.max(white, 1 - (self.return_time - ms) / L.T_END) end
   jazz.flash(white)
 end
 
@@ -941,6 +989,7 @@ function L:draw()
   jazz.draw_tiles(ivx, ivy, 1, ms, L.VIEW_H)
   jazz.clip()
   self:draw_panel(ms)
+  if self.ending then self:draw_stats() end
 end
 
 -- The status bar: score, time, lives, world and level, ammo, energy.
