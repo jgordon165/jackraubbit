@@ -1,0 +1,88 @@
+-- New game: the episode (with its picture), then the difficulty, as the
+-- original's menus. Episodes whose first level isn't in the data folder
+-- are shown dimmed and can't be picked (the shareware has the first).
+local scenes = require("core.scenes")
+local util = require("core.util")
+local settings = require("core.settings")
+local A = require("game.assets")
+
+local M = {}
+
+M.TITLES = { "turtle terror", "ballistic bunny", "rabbits revenge", "gene machine", "the chase is on",
+             "the final clash", "outta dis world", "turtle soup", "wild wabbit", "holiday hare" }
+M.TAGS = { "1", "2", "3", "4", "5", "6", "a", "b", "c", "x" }
+
+function M.world_of(ep)   -- episode 1..10 -> its first world
+  if ep <= 6 then return (ep - 1) * 3 end
+  if ep <= 9 then return (ep + 3) * 3 end
+  return 50
+end
+
+function M.first_level(ep) return ("LEVEL0.%03d"):format(M.world_of(ep)) end
+
+function M.enter()
+  M.stage = "episode"
+  M.episode = 1
+  M.exists = {}
+  for ep = 1, 10 do M.exists[ep] = jazz.data_has(M.first_level(ep)) end
+  M.difficulty = settings.difficulty
+end
+
+function M.update()
+  if M.stage == "episode" then
+    if util.pressed("back") then scenes.pop(); return end
+    if util.repeated("up") then M.episode = (M.episode + 8) % 10 + 1 end
+    if util.repeated("down") then M.episode = M.episode % 10 + 1 end
+    if util.pressed("ok") and M.exists[M.episode] then M.stage = "difficulty" end
+  else
+    if util.pressed("back") then M.stage = "episode"; return end
+    if util.repeated("up") then M.difficulty = (M.difficulty + 3) % 4 end
+    if util.repeated("down") then M.difficulty = (M.difficulty + 1) % 4 end
+    if util.pressed("ok") then
+      settings.difficulty = M.difficulty
+      settings.save()
+      scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty })
+    end
+  end
+end
+
+function M.draw()
+  jazz.clear(0)
+  local f = A.fontmn2
+  if M.stage == "episode" then
+    if A.menu then jazz.palette(A.menu.episode_palette) end
+    jazz.text(f, "EPISODES", 160 + 48, 8)
+    local pic = A.menu and A.menu.episodes[M.episode]
+    if pic and M.exists[M.episode] then jazz.image(pic, 160 + 16, (200 - 110) // 2) end
+    local x = 160 - 152
+    for i = 1, 10 do
+      local y = 100 + ((i - 1) * 16) - 92 + 12
+      local lut
+      if i == M.episode then
+        jazz.rect(x - 2, y - 2, 160, 15, 79)
+        lut = util.map_lut(240, 8, 79, -80)
+      elseif not M.exists[i] then
+        lut = A.DIM
+      end
+      jazz.text(f, M.TAGS[i], x, y, nil, lut)
+      jazz.text(f, M.TITLES[i], x + 16, y, nil, lut)
+    end
+  else
+    if A.menu then jazz.palette(A.menu.difficulty_palette) end
+    util.centre(f, "SELECT DIFFICULTY", 160, 100 - 92)
+    for i = 0, 3 do
+      local lut = i == M.difficulty and A.HIGHLIGHT or nil
+      jazz.text(f, settings.DIFFICULTIES[i]:lower(), 160 - 60, 100 + i * 16 - 32, nil, lut)
+    end
+    if A.menu then
+      -- Jazz's face for each difficulty: a quarter of the picture.
+      local d = M.difficulty
+      jazz.clip(160, 50, 160, 100)
+      jazz.image(A.menu.difficulty, 160 - (d & 1) * 160, 50 - (d & 2) * 50)
+      jazz.clip()
+    end
+  end
+  jazz.text(f, "esc", 4, 200 - 12)
+end
+
+return M
