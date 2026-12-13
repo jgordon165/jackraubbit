@@ -28,6 +28,7 @@ end
 local function say(s) M.message, M.message_t = s, 140 end
 
 function M.select(i)
+  util.confirm_sound()
   if i == 1 then
     scenes.push(require("scenes.newgame"))
   elseif i == 2 then

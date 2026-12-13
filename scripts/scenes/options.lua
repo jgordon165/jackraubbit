@@ -24,7 +24,7 @@ function M.update()
   local it = ITEMS[M.sel]
   if util.repeated("left") then it[3](-1) end
   if util.repeated("right") then it[3](1) end
-  if util.pressed("ok") and (it[1] == "back" or it[1] == "fullscreen") then it[3](0) end
+  if util.pressed("ok") and (it[1] == "back" or it[1] == "fullscreen") then util.confirm_sound(); it[3](0) end
 end
 
 function M.draw()
