@@ -28,7 +28,7 @@ Still to come (roughly in order): the guardians at the end of each episode, thro
 
 ## Riff
 
-Riff is Jazz's sidekick, a new character made for Jackraubbit: a young flying squirrel who idolizes Jazz (that's a homemade copy of Jazz's bandana he's wearing) and tags along on his campaigns. He's original art, drawn by `tools/make_riff.py` in the colours Jazz's own sprites use, so he fits every world's palette.
+Riff is Jazz's sidekick, a new character made for Jackraubbit: a young flying squirrel who idolizes Jazz (he wears a purple bandana like his hero's) and tags along on his campaigns. He's original art, drawn by `tools/make_riff.py` in the colours Jazz's own sprites use, so he fits every world's palette.
 
 - **Small and quick:** a smaller hitbox and faster running than Jazz, but a lower jump.
 - **Glide:** hold jump while falling and he spreads his flaps and floats down, across gaps Jazz can't clear.
