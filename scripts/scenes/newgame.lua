@@ -26,6 +26,7 @@ function M.enter()
   M.exists = {}
   for ep = 1, 10 do M.exists[ep] = jazz.data_has(M.first_level(ep)) end
   M.difficulty = settings.difficulty
+  M.team = settings.team or 1
   M.prev_difficulty, M.change_t = M.difficulty, 99
 end
 
@@ -48,7 +49,7 @@ function M.update()
       M.stage = "difficulty"
       M.change_t = 99
     end
-  else
+  elseif M.stage == "difficulty" then
     if util.pressed("back") then M.stage = "episode"; return end
     M.change_t = M.change_t + 1
     if util.repeated("up") then set_difficulty((M.difficulty + 3) % 4) end
@@ -57,10 +58,25 @@ function M.update()
       util.confirm_sound()
       settings.difficulty = M.difficulty
       settings.save()
-      scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty, episode = M.episode })
+      M.stage = "team"
+    end
+  else
+    if util.pressed("back") then M.stage = "difficulty"; return end
+    if util.repeated("up") then M.team = (M.team + #M.TEAMS - 2) % #M.TEAMS + 1; util.confirm_sound() end
+    if util.repeated("down") then M.team = M.team % #M.TEAMS + 1; util.confirm_sound() end
+    if util.pressed("ok") then
+      util.confirm_sound()
+      settings.team = M.team
+      settings.save()
+      scenes.switch(require("scenes.play"), { level = M.first_level(M.episode), difficulty = M.difficulty,
+                                              episode = M.episode, mode = M.TEAMS[M.team][2] })
     end
   end
 end
+
+-- Who plays: Jazz alone, Jazz and Riff (tag team), or two players.
+M.TEAMS = { { "jazz", "solo", "the original" }, { "jazz and riff", "team", "tag team  tab swaps  t throws" },
+            { "two players", "coop", "riff on the second pad" } }
 
 function M.draw()
   jazz.clear(0)
@@ -82,6 +98,13 @@ function M.draw()
       end
       jazz.text(f, M.TAGS[i], x, y, nil, lut)
       jazz.text(f, M.TITLES[i], x + 16, y, nil, lut)
+    end
+  elseif M.stage == "team" then
+    if A.menu then jazz.palette(A.menu.difficulty_palette) end
+    util.centre(f, "WHO PLAYS", 160, 100 - 92)
+    for i, t in ipairs(M.TEAMS) do
+      jazz.text(f, t[1], 60, 60 + (i - 1) * 30, nil, i == M.team and A.HIGHLIGHT or nil)
+      jazz.text(A.fontiny or f, t[3]:upper(), 76, 60 + (i - 1) * 30 + 14)
     end
   else
     if A.menu then jazz.palette(A.menu.difficulty_palette) end

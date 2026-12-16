@@ -23,7 +23,9 @@ end
 
 function M.enter(arg)
   A.load()
-  M.game = { difficulty = arg.difficulty or settings.difficulty, episode = arg.episode }
+  -- mode: "solo" (Jazz), "team" (Jazz and Riff, tag team) or "coop" (two players).
+  M.game = { difficulty = arg.difficulty or settings.difficulty, episode = arg.episode, mode = arg.mode or "solo" }
+  jazz.pad_keys_first_only(M.game.mode == "coop")
   M.level_name = arg.level
   M.lvl = nil
   M.paused = false
@@ -39,6 +41,7 @@ function M.enter(arg)
 end
 
 function M.leave()
+  jazz.pad_keys_first_only(false)
   jazz.music_tempo(1.0)
   jazz.flash(0)
 end
@@ -48,15 +51,14 @@ function M.start_level()
   local lvl, err = Level.load(M.level_name, M.game)
   if not lvl then error(err) end
   M.lvl = lvl
-  local p = lvl.player
-  M.game.player = p
+  local p = lvl.party.jazz
   if M.restore then
     local s = M.restore
     p.lives, p.score, p.fire_speed = s.lives or 3, s.score or 0, s.fire_speed or 0
     if type(s.ammo) == "table" then for i = 0, 4 do p.ammo[i] = tonumber(s.ammo[i]) or 0 end end
     M.restore = nil
   end
-  if not M.game.checkpoint then save.save(M.level_name, M.game.difficulty, p) end
+  if not M.game.checkpoint then save.save(M.level_name, M.game.difficulty, p, lvl.mode) end
   if not M.game.episode then M.game.episode = lvl.world < 18 and lvl.world // 3 + 1 or 1 end
   M.state = "approach"
   -- A new world: "now approaching" its planet first.
@@ -94,10 +96,21 @@ local function input()
     local t = M.lvl.step_n
     return { right = true, jump = (t // 40) % 3 == 0, fire = (t % 20) == 0 }
   end
-  return {
+  local p1 = {
     left = util.held("left"), right = util.held("right"), up = util.held("up"), down = util.held("down"),
     jump = util.held("jump"), fire = util.held("fire"), change = util.pressed("change"),
+    swap = util.pressed("swap"), throw = util.pressed("throw"),
   }
+  if M.game.mode ~= "coop" then return p1 end
+  -- Player 2: the second controller, or I J K L to move, U jump, O fire, Y change weapon.
+  local function pad(b) return jazz.pad_held(b, 2) end
+  local p2 = {
+    left = pad("LEFT") or util.held("p2_left"), right = pad("RIGHT") or util.held("p2_right"),
+    up = pad("UP") or util.held("p2_up"), down = pad("DOWN") or util.held("p2_down"),
+    jump = pad("A") or util.held("p2_jump"), fire = pad("X") or pad("RT") or util.held("p2_fire"),
+    change = jazz.pad_pressed("B", 2) or jazz.pad_pressed("LB", 2) or util.pressed("p2_change"),
+  }
+  return { p1, p2 }
 end
 
 function M.next_level()
@@ -151,7 +164,7 @@ function M.update()
   if M.paused then return end
   local r = lvl:step(input())
   if r == "dead" then
-    local p = lvl.player
+    local p = lvl.party.jazz
     if p.lives < 0 then
       M.state = "game_over"
       M.t = 0
@@ -181,7 +194,7 @@ function M.draw()
     jazz.flash(0)
     jazz.clear(0)
     util.centre(A.fontmn1, M.state == "game_over" and "GAME OVER" or "WELL DONE", 160, 70)
-    local p = M.lvl and M.lvl.player
+    local p = M.lvl and M.lvl.party.jazz
     if p then util.centre(f, "SCORE " .. p.score, 160, 110) end
     if M.state == "episode_end" then util.centre(f, "EPISODE COMPLETE", 160, 130) end
     return

@@ -79,6 +79,26 @@ function selftest()
   assert(top < y0 - fx.F(40), "jumped")
   for i = 1, 200 do p:control({}, 3000 + i * 16); p:move(3000 + i * 16) end
   assert(p.y < floor and p.y > floor - fx.F(2), "landed")
+  -- Riff: jumps lower than Jazz, glides (falls slowly with jump held).
+  local function top_of_jump(kind)
+    local q = Player.new(lvl, 5, 10, kind)
+    q.y = floor - 1
+    q:control({ jump = true }, 4000); q:move(4000)
+    local t = q.y
+    for i = 1, 40 do q:control({ jump = true }, 4000 + i * 16); q:move(4000 + i * 16); t = math.min(t, q.y) end
+    return floor - t, q
+  end
+  local jh = top_of_jump("jazz")
+  local rh, r = top_of_jump("riff")
+  assert(rh < jh and rh > fx.F(30), "riff jumps lower")
+  r.y = fx.T(4)
+  for i = 1, 20 do r:control({ jump = true }, 6000 + i * 16); r:move(6000 + i * 16) end
+  assert(r.gliding and r.dy <= Player.GLIDE_FALL, "riff glides")
+  -- Shared team stats.
+  local shared = { score = 0, lives = 3, keys = { energy = true } }
+  local a1, a2 = Player.new(lvl, 5, 10, "jazz", shared), Player.new(lvl, 5, 10, "riff", shared)
+  a1.score = a1.score + 50; a2.energy = 10
+  assert(a2.score == 50 and a1.energy == 10 and rawget(a1, "score") == nil, "shared stats")
   -- Hurt: energy drops; a fifth hit on easy... four on medium kill.
   for i = 1, 4 do p.reaction = 0; p:hit(5000 + i) end
   assert(p.energy == 0 and p.reaction == Player.PR.KILLED and p.lives == 2)

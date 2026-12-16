@@ -13,6 +13,7 @@ namespace jackraubbit {
 struct Engine {
     DataDir data;
     std::string data_error;   // why no data was found, for the no-data screen
+    std::string scripts_dir;  // where scripts/ is (its sprites/ too)
     Screen screen;
     Window window;
     Audio audio;

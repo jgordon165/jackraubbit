@@ -26,6 +26,22 @@ Early. What works today:
 
 Still to come (roughly in order): the guardians at the end of each episode, thrown bullets, birds, the bonus stages, the demos and the original's options menus. `docs/formats.md` lists what is known and what isn't yet.
 
+## Riff
+
+Riff is Jazz's sidekick, a new character made for Jackraubbit: a young flying squirrel who idolizes Jazz (that's a homemade copy of Jazz's bandana he's wearing) and tags along on his campaigns. He's original art, drawn by `tools/make_riff.py` in the colours Jazz's own sprites use, so he fits every world's palette.
+
+- **Small and quick:** a smaller hitbox and faster running than Jazz, but a lower jump.
+- **Glide:** hold jump while falling and he spreads his flaps and floats down, across gaps Jazz can't clear.
+- **Team Throw:** Jazz can toss him high and forward, onto ledges out of reach. Riff lands in the lead.
+
+After the difficulty, **Who Plays** picks how:
+
+| Mode | How it plays |
+|---|---|
+| Jazz | The original game |
+| Jazz and Riff | A tag team, Donkey Kong Country style. One leads and the other follows. Swap any time (Tab, Left Shift or Y); Jazz throws Riff (T or RB). When the lead runs out of energy he tumbles out of the level and the other carries on with full energy, with no life lost. A checkpoint or a full-energy carrot brings him back. Energy, ammo and score are shared. |
+| Two players | Co-op. Player 2 is Riff on the second controller (or I J K L to move, U jump, O fire, Y change weapon). The view stays between the two and brings a partner who's fallen far behind back up. A player who dies comes back at the other, blinking, if there are lives left. Score and lives are shared, and either player reaching the exit finishes the level. |
+
 ## Running
 
 1. Get Jazz Jackrabbit. Unzip the shareware (or copy your full game's folder): you need the files beside `JAZZ.EXE` (`MENU.000`, `PANEL.000`, `BLOCKS.000`, `LEVEL0.000`, `SOUNDS.000`, the `.PSM` songs and the rest).
@@ -38,6 +54,8 @@ Still to come (roughly in order): the guardians at the end of each episode, thro
 | Space / X / right trigger | Fire |
 | Ctrl / B / LB | Change weapon |
 | Esc / START | Game menu (Continue / Quit game) |
+| Tab / Left Shift / Y | Tag team: swap Jazz and Riff |
+| T / RB | Tag team: Jazz throws Riff |
 | P | Pause |
 | F11, Alt+Enter | Fullscreen |
 | F12 | Screenshot (BMP) |
@@ -86,7 +104,7 @@ src/            the engine: SDL window, mixer, input, the Lua API (lua_api.cpp)
 src/formats/    the data files (no SDL, no Lua), used by the tools and tests too
 scripts/        the game, in Lua: scenes/ (menus, play), game/ (level, player, events)
 platform/xenon/ the Xbox 360 platform layer (SDL drivers, xsdk / LibXenon, dashboard exits)
-tools/          the icon and Aurora art (drawn from scratch)
+tools/          the icon, the Aurora art and Riff's sprites (all drawn from scratch)
 docs/           formats.md
 ```
 

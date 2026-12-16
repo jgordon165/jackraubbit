@@ -1,0 +1,357 @@
+"""Draws Riff, Jazz's flying-squirrel sidekick (an original character, drawn
+from scratch here), as paletted sprites for the game.
+
+Writes scripts/sprites/riff.raw (every frame side by side, one palette index
+a pixel, 254 transparent), scripts/sprites/riff.lua (each frame's place in
+it and its anchor) and assets/riff_preview.png (a zoomed sheet to look at).
+
+Riff uses only the palette colours Jazz's own sprites use, which are the same
+in every world: the browns (88..95), the bandana reds (32..44), the greys and
+white (0..15) and the dark purples (23..29). Shapes are drawn at 4x without
+antialiasing, reduced to single pixels by majority, then given a dark edge.
+
+    python3 tools/make_riff.py
+"""
+import math
+import os
+
+import cairocffi as cairo
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+KEY = 254
+SS = 4                 # supersampling
+CW, CH = 40, 36        # a frame's cell, in pixels
+AX, AY = 20, 34        # the anchor (between the feet) in the cell
+
+# Palette indices (shared by every world's palette).
+FUR, FUR_LIGHT, FUR_DARK, FUR_EDGE = 91, 89, 93, 95
+TAIL, TAIL_LIGHT = 90, 88
+BELLY, BELLY_SHADE = 1, 4
+BAND, BAND_LIGHT, BAND_DARK = 36, 33, 40
+EYE, PUPIL = 0, 15
+NOSE = 29
+GUN, GUN_LIGHT, GUN_DARK, GUN_TIP = 9, 6, 12, 24
+MEMBRANE, MEMBRANE_EDGE = 92, 94
+
+# Each ramp's darkest colour, for the outline.
+EDGE = {}
+for lo, hi in ((88, 95), (32, 44), (0, 15), (23, 29)):
+    for i in range(lo, hi + 1):
+        EDGE[i] = hi if lo != 0 else 15
+EDGE[BELLY] = 6
+EDGE[BELLY_SHADE] = 7
+EDGE[EYE] = 13
+
+# For the preview only: BLOCKS.000's colours at those indices.
+PREVIEW = {0: (255, 255, 255), 1: (239, 239, 239), 2: (223, 223, 223), 3: (211, 211, 211), 4: (195, 195, 195),
+           5: (182, 182, 182), 6: (170, 170, 170), 7: (154, 154, 154), 8: (142, 142, 142), 9: (125, 125, 125),
+           10: (113, 113, 113), 11: (101, 101, 101), 12: (85, 85, 85), 13: (73, 73, 73), 14: (56, 56, 56),
+           15: (44, 44, 44), 23: (93, 0, 255), 24: (77, 0, 219), 25: (65, 0, 186), 26: (52, 0, 154),
+           27: (40, 0, 117), 28: (28, 0, 85), 29: (16, 0, 52), 32: (255, 56, 0), 33: (239, 44, 0),
+           34: (227, 36, 0), 35: (215, 28, 0), 36: (203, 20, 0), 37: (190, 12, 0), 38: (178, 4, 0),
+           39: (166, 0, 0), 40: (150, 0, 0), 41: (134, 0, 0), 42: (117, 0, 0), 43: (105, 0, 0), 44: (89, 0, 0),
+           88: (255, 125, 0), 89: (227, 109, 0), 90: (199, 93, 0), 91: (170, 81, 0), 92: (146, 69, 0),
+           93: (117, 52, 0), 94: (89, 40, 0), 95: (65, 28, 0)}
+
+
+class Pose:
+    """Everything that moves, in pixels and degrees, facing right."""
+
+    def __init__(self, **kw):
+        self.bob = 0.0          # body up (+) / down
+        self.lean = 0.0         # body tilt, degrees forward
+        self.legs = (0.0, 0.0)  # leg swing angles (front, back), degrees
+        self.knees = (0.0, 0.0)  # how far each foot is lifted
+        self.arm = 0.0          # gun arm angle, degrees (0 = level forward)
+        self.tail = 0.0         # tail swing, degrees
+        self.ears = 0.0         # ears back
+        self.band = 0.0         # bandana tails' flutter
+        self.glide = 0.0        # 0..1 membrane spread
+        self.crouch = 0.0       # 0..1
+        self.look = 0.0         # eye: -1 down .. 1 up
+        self.hurt = False
+        self.spin = None        # degrees: the whole body rolled (thrown)
+        self.gun = True
+        self.swim = 0.0
+        self.__dict__.update(kw)
+
+
+def label(ctx, idx):
+    ctx.set_source_rgba(idx / 255.0, 0, 0, 1)
+
+
+def ellipse(ctx, x, y, rx, ry, idx, rot=0.0):
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(math.radians(rot))
+    ctx.scale(rx, ry)
+    ctx.arc(0, 0, 1, 0, 2 * math.pi)
+    ctx.restore()
+    label(ctx, idx)
+    ctx.fill()
+
+
+def capsule(ctx, x0, y0, x1, y1, r, idx):
+    ctx.set_line_width(2 * r)
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    label(ctx, idx)
+    ctx.move_to(x0, y0)
+    ctx.line_to(x1, y1)
+    ctx.stroke()
+
+
+def poly(ctx, pts, idx):
+    ctx.move_to(*pts[0])
+    for p in pts[1:]:
+        ctx.line_to(*p)
+    ctx.close_path()
+    label(ctx, idx)
+    ctx.fill()
+
+
+def draw(ctx, p):
+    """Riff in native pixel units, anchor at (AX, AY)."""
+    ctx.translate(AX, AY)
+    if p.spin is not None:
+        ctx.translate(0, -12)
+        ctx.rotate(math.radians(p.spin))
+        ctx.translate(0, 12)
+    crouch = p.crouch * 5
+    hip = (-1.0, -9.0 + p.bob + crouch)
+
+    def leg(angle, lift, idx, foot_idx):
+        a = math.radians(angle)
+        length = 7.0 - crouch * 0.4
+        kx = hip[0] + math.sin(a) * length
+        ky = hip[1] + math.cos(a) * length - lift
+        capsule(ctx, hip[0], hip[1], kx, ky, 2.1, idx)
+        ellipse(ctx, kx + 1.6, ky + 0.6, 3.0, 1.6, foot_idx)
+
+    # The far leg and arm first, darker.
+    leg(p.legs[1], p.knees[1], FUR_DARK, FUR_DARK)
+
+    # The tail: a big S-curve plume behind, its tip lighter.
+    ctx.save()
+    ctx.translate(hip[0] - 3, hip[1] - 1)
+    ctx.rotate(math.radians(-p.tail))
+    ctx.move_to(0, 0)
+    ctx.curve_to(-9, 2, -13, -8, -9, -16)
+    ctx.curve_to(-6, -22, 2, -21, 1, -15)
+    ctx.curve_to(-4, -16, -5, -9, -1, -5)
+    ctx.close_path()
+    label(ctx, TAIL)
+    ctx.fill()
+    ctx.move_to(-9, -16)
+    ctx.curve_to(-6, -22, 2, -21, 1, -15)
+    ctx.curve_to(-3, -17, -6, -15, -9, -16)
+    label(ctx, TAIL_LIGHT)
+    ctx.fill()
+    ctx.restore()
+
+    # The gliding membrane, between the arm and the leg.
+    if p.glide > 0:
+        s = p.glide
+        poly(ctx, [(hip[0] - 6, hip[1] + 2), (hip[0] - 12 * s, hip[1] - 4), (hip[0] - 9 * s - 2, hip[1] - 12),
+                   (hip[0] + 9 * s + 3, hip[1] - 13), (hip[0] + 12 * s + 2, hip[1] - 5), (hip[0] + 6, hip[1] + 2)],
+             MEMBRANE)
+
+    # The body, leaning, with a white belly.
+    ctx.save()
+    ctx.translate(hip[0], hip[1])
+    ctx.rotate(math.radians(p.lean))
+    ellipse(ctx, 0.5, -5.5, 5.2, 6.5, FUR)
+    ellipse(ctx, 2.2, -4.5, 3.0, 5.0, BELLY)
+    ellipse(ctx, 2.6, -1.8, 2.4, 2.2, BELLY_SHADE)
+    neck = (1.0, -11.0)
+    ctx.restore()
+    lr = math.radians(p.lean)
+    hx = hip[0] + neck[0] * math.cos(lr) - neck[1] * math.sin(lr)
+    hy = hip[1] + neck[0] * math.sin(lr) + neck[1] * math.cos(lr)
+
+    # The head: big (he's a kid), round ears, a big eye, a red bandana like
+    # his hero's with its tails flying back.
+    hx += 1.5
+    hy -= 3.0
+    for ex, ey in ((-3.0, -6.5), (1.5, -7.5)):
+        ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.3, 3.0, FUR_DARK if ex < 0 else FUR, -15)
+        ellipse(ctx, hx + ex - p.ears + 0.3, hy + ey + 0.6, 1.0, 1.6, BELLY_SHADE, -15)
+    ellipse(ctx, hx, hy, 6.4, 5.8, FUR)
+    ellipse(ctx, hx + 3.2, hy + 2.2, 3.6, 2.6, BELLY)            # muzzle
+    ellipse(ctx, hx + 6.3, hy + 1.2, 1.2, 1.0, NOSE)             # nose
+    # bandana
+    ctx.save()
+    ctx.rectangle(hx - 7, hy - 4.6, 14, 2.6)
+    ctx.clip()
+    ellipse(ctx, hx, hy, 6.6, 6.0, BAND)
+    ctx.restore()
+    ctx.save()
+    ctx.rectangle(hx - 7, hy - 4.6, 14, 1.0)
+    ctx.clip()
+    ellipse(ctx, hx, hy, 6.6, 6.0, BAND_LIGHT)
+    ctx.restore()
+    f = p.band
+    poly(ctx, [(hx - 5.5, hy - 3.8), (hx - 11, hy - 6 - f), (hx - 12, hy - 3 - f), (hx - 6, hy - 2.2)], BAND)
+    poly(ctx, [(hx - 5.5, hy - 3.0), (hx - 10, hy - 0.5 + f), (hx - 11.5, hy + 1.5 + f), (hx - 6, hy - 1.6)], BAND_DARK)
+    # eye
+    if p.hurt:
+        capsule(ctx, hx + 1.0, hy - 1.6, hx + 4.0, hy + 0.6, 0.55, PUPIL)
+        capsule(ctx, hx + 1.0, hy + 0.6, hx + 4.0, hy - 1.6, 0.55, PUPIL)
+    else:
+        ellipse(ctx, hx + 2.6, hy - 0.6, 2.0, 2.4, EYE)
+        ellipse(ctx, hx + 3.4, hy - 0.6 - p.look * 0.9, 1.0, 1.4, PUPIL)
+    # a grin
+    capsule(ctx, hx + 3.0, hy + 3.4, hx + 5.2, hy + 3.0, 0.45, FUR_EDGE)
+
+    # Near leg.
+    leg(p.legs[0], p.knees[0], FUR, FUR_DARK)
+
+    # Near arm with his little blaster.
+    sx, sy = hx - 1.5, hy + 6.5
+    a = math.radians(p.arm)
+    ex, ey = sx + math.cos(a) * 5.0, sy - math.sin(a) * 5.0
+    if p.swim:
+        ex, ey = sx + 4.0, sy - 2.0 + p.swim
+    capsule(ctx, sx, sy, ex, ey, 1.6, FUR_DARK if p.glide else FUR)
+    if p.gun and not p.glide:
+        ctx.save()
+        ctx.translate(ex, ey)
+        ctx.rotate(-a)
+        ctx.rectangle(-0.5, -2.2, 6.5, 2.6)
+        label(ctx, GUN)
+        ctx.fill()
+        ctx.rectangle(0.0, -2.2, 5.5, 0.9)
+        label(ctx, GUN_LIGHT)
+        ctx.fill()
+        ctx.rectangle(5.5, -2.0, 1.6, 2.0)
+        label(ctx, GUN_TIP)
+        ctx.fill()
+        ctx.rectangle(0.2, 0.2, 1.8, 2.4)
+        label(ctx, GUN_DARK)
+        ctx.fill()
+        ctx.restore()
+    ellipse(ctx, ex, ey, 1.6, 1.5, FUR_LIGHT)                   # hand
+
+
+def render(p):
+    """One frame: (w, h, indices) cropped, and the anchor within it."""
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, CW * SS, CH * SS)
+    ctx = cairo.Context(surf)
+    ctx.set_antialias(cairo.ANTIALIAS_NONE)
+    ctx.scale(SS, SS)
+    draw(ctx, p)
+    surf.flush()
+    data = bytes(surf.get_data())
+    stride = surf.get_stride()
+    # Majority per pixel (premultiplied ARGB, little-endian: B G R A).
+    px = [[KEY] * CW for _ in range(CH)]
+    for y in range(CH):
+        for x in range(CW):
+            votes = {}
+            for sy in range(SS):
+                row = (y * SS + sy) * stride
+                for sx in range(SS):
+                    o = row + (x * SS + sx) * 4
+                    a = data[o + 3]
+                    idx = data[o + 2] if a >= 128 else KEY
+                    votes[idx] = votes.get(idx, 0) + 1
+            best = max(votes.items(), key=lambda kv: kv[1])[0]
+            if votes.get(KEY, 0) > SS * SS // 2:
+                best = KEY
+            elif best == KEY:
+                best = max((kv for kv in votes.items() if kv[0] != KEY), key=lambda kv: kv[1])[0]
+            px[y][x] = best
+    # A dark edge where the sprite meets the background.
+    out = [row[:] for row in px]
+    for y in range(CH):
+        for x in range(CW):
+            v = px[y][x]
+            if v == KEY:
+                continue
+            edge = any(not (0 <= x + dx < CW and 0 <= y + dy < CH) or px[y + dy][x + dx] == KEY
+                       for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if edge:
+                out[y][x] = EDGE.get(v, 15)
+    # Crop to what's drawn.
+    ys = [y for y in range(CH) if any(v != KEY for v in out[y])]
+    xs = [x for x in range(CW) if any(out[y][x] != KEY for y in range(CH))]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    crop = [out[y][x0:x1] for y in range(y0, y1)]
+    return x1 - x0, y1 - y0, crop, AX - x0, AY - y0
+
+
+def frames():
+    """name -> list of poses."""
+    F = {}
+    F["stand"] = [Pose(tail=-4, band=0), Pose(tail=0, bob=-0.5, band=0.5), Pose(tail=4, band=1), Pose(tail=0, bob=-0.5, band=0.5)]
+    walk = []
+    for i in range(6):
+        t = i / 6 * 2 * math.pi
+        walk.append(Pose(legs=(math.sin(t) * 30, -math.sin(t) * 30), knees=(max(0, math.cos(t)) * 2.2, max(0, -math.cos(t)) * 2.2),
+                         bob=abs(math.sin(t)) * 0.8, tail=math.sin(t) * 6, band=1 + math.sin(t), lean=4))
+    F["walk"] = walk
+    run = []
+    for i in range(4):
+        t = i / 4 * 2 * math.pi
+        run.append(Pose(legs=(math.sin(t) * 48, -math.sin(t) * 48), knees=(max(0, math.cos(t)) * 3.5, max(0, -math.cos(t)) * 3.5),
+                        bob=abs(math.sin(t)) * 1.5, tail=12 + math.sin(t) * 6, band=2.5, ears=1.2, lean=14, arm=-10))
+    F["run"] = run
+    F["jump"] = [Pose(legs=(25, -35), knees=(2.5, 1), bob=1, tail=18, band=2.5, arm=20, look=0.6, lean=-6)]
+    F["fall"] = [Pose(legs=(-15, 20), knees=(0, 0.5), bob=0, tail=-20, band=-1.5, arm=40, look=-0.6, ears=-1)]
+    F["glide"] = [Pose(glide=1.0, legs=(55, -55), knees=(0, 0), tail=30, band=2.5, ears=1.5, lean=10, arm=60, gun=False),
+                  Pose(glide=0.85, legs=(50, -50), knees=(0, 0), tail=34, band=3.2, ears=1.5, lean=10, arm=55, gun=False, bob=0.5)]
+    F["shoot"] = [Pose(arm=0, tail=-6, band=1, lean=-4), Pose(arm=6, tail=-8, band=1.5, lean=-8, bob=-0.5)]
+    F["hurt"] = [Pose(hurt=True, legs=(-30, 25), arm=70, tail=-30, ears=-1.5, lean=-18, band=-2, gun=False)]
+    F["die"] = [Pose(hurt=True, spin=a, legs=(-30, 25), arm=80, tail=-30, ears=-1.5, gun=False) for a in (-30, -70, -110, -150)]
+    F["lookup"] = [Pose(look=1.0, arm=75, tail=6, lean=-10, band=0.5)]
+    F["crouch"] = [Pose(crouch=1.0, look=-1.0, arm=-25, tail=-14, legs=(35, -30), band=0)]
+    F["swim"] = [Pose(swim=s, legs=(l, -l), lean=25, tail=12, ears=1.5, band=2.5, gun=False) for s, l in ((0, 30), (-2, -10), (-3, -40), (-1, 0))]
+    F["spring"] = [Pose(legs=(-5, 5), knees=(0, 0), bob=2, tail=-10, band=-3, arm=85, look=1.0, ears=-1.5)]
+    F["thrown"] = [Pose(spin=a, legs=(40, -40), knees=(3, 3), tail=25, arm=50, gun=False) for a in (0, 90, 180, 270)]
+    F["cheer"] = [Pose(arm=90, look=1.0, bob=b, tail=t, band=1.5) for b, t in ((0, 0), (1.5, 8))]
+    return F
+
+
+def main():
+    F = frames()
+    sheet_w = 0
+    rendered = []   # (name, i, w, h, px, ax, ay, x)
+    for name, poses in F.items():
+        for i, p in enumerate(poses):
+            w, h, px, ax, ay = render(p)
+            rendered.append((name, i, w, h, px, ax, ay, sheet_w))
+            sheet_w += w
+    sheet_h = max(r[3] for r in rendered)
+    raw = bytearray([KEY]) * (sheet_w * sheet_h)
+    for name, i, w, h, px, ax, ay, x in rendered:
+        for y in range(h):
+            for xx in range(w):
+                raw[y * sheet_w + x + xx] = px[y][xx]
+    os.makedirs(os.path.join(ROOT, "scripts", "sprites"), exist_ok=True)
+    with open(os.path.join(ROOT, "scripts", "sprites", "riff.raw"), "wb") as f:
+        f.write(raw)
+    lines = ["-- Riff's frames in riff.raw (drawn by tools/make_riff.py; don't edit by hand).",
+             "-- x, y, w, h in the sheet; ax, ay: the anchor (between his feet) within the frame.",
+             "return {", f"  width = {sheet_w}, height = {sheet_h},", "  anims = {"]
+    for name, poses in F.items():
+        fr = [r for r in rendered if r[0] == name]
+        items = ", ".join(f"{{ x = {r[7]}, y = 0, w = {r[2]}, h = {r[3]}, ax = {r[5]}, ay = {r[6]} }}" for r in fr)
+        lines.append(f"    {name} = {{ {items} }},")
+    lines += ["  },", "}", ""]
+    with open(os.path.join(ROOT, "scripts", "sprites", "riff.lua"), "w") as f:
+        f.write("\n".join(lines))
+    # The preview: every frame on a sky-coloured strip, 4x.
+    img = Image.new("RGB", (sheet_w, sheet_h), (64, 96, 160))
+    for y in range(sheet_h):
+        for x in range(sheet_w):
+            v = raw[y * sheet_w + x]
+            if v != KEY:
+                img.putpixel((x, y), PREVIEW.get(v, (255, 0, 255)))
+    img = img.resize((sheet_w * 4, sheet_h * 4), Image.NEAREST)
+    img.save(os.path.join(ROOT, "assets", "riff_preview.png"))
+    print(f"{len(rendered)} frames, sheet {sheet_w}x{sheet_h}")
+
+
+if __name__ == "__main__":
+    main()
