@@ -1,6 +1,6 @@
 -- Player settings, kept in settings.lua in the user's preferences folder
 -- (SDL's pref path for Jackraubbit). Volumes 0..127.
-local M = { music = 100, sound = 110, difficulty = 1, smooth = false }
+local M = { music = 100, sound = 110, difficulty = 1, smooth = false, team = 1 }
 
 M.DIFFICULTIES = { [0] = "EASY", "MEDIUM", "HARD", "TURBO" }
 
@@ -28,8 +28,8 @@ function M.load()
 end
 
 function M.save()
-  jazz.save_file(FILE, ("return { music = %d, sound = %d, difficulty = %d, smooth = %s }\n")
-    :format(M.music, M.sound, M.difficulty, tostring(M.smooth)))
+  jazz.save_file(FILE, ("return { music = %d, sound = %d, difficulty = %d, smooth = %s, team = %d }\n")
+    :format(M.music, M.sound, M.difficulty, tostring(M.smooth), M.team))
 end
 
 function M.step(key, d)

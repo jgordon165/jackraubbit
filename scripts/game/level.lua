@@ -71,10 +71,38 @@ function L.load(name, game)
     if s and s.name ~= "" then lvl.sound_ids[i + 1] = jazz.sound(s.name, s.rate) end
   end
   lvl.planet = jazz.planet(("%03d"):format(d.world)) or ""
-  lvl.player = game.player or Player.new(lvl, d.start_x, d.start_y)
-  lvl.player.lvl = lvl
-  lvl.player:reset(d.start_x, d.start_y)
-  if game.checkpoint then lvl.player:reset(game.checkpoint[1], game.checkpoint[2]) end
+  -- The party: Jazz, and Riff in tag-team or co-op mode. Kept by the game
+  -- between levels (score, lives, ammo).
+  lvl.mode = game.mode or "solo"
+  local riff_ok = lvl.mode ~= "solo" and require("game.riff").loaded
+  if not riff_ok then lvl.mode = "solo" end
+  local party = game.party
+  if not party then
+    local shared = { score = 0, lives = 3 }
+    if lvl.mode == "team" then shared.keys = { energy = true, ammo_type = true, fire_speed = true } end
+    party = { shared = shared }
+    party.jazz = Player.new(lvl, d.start_x, d.start_y, "jazz", shared)
+    if lvl.mode ~= "solo" then party.riff = Player.new(lvl, d.start_x, d.start_y, "riff", shared) end
+    game.party = party
+  end
+  local sx, sy = d.start_x, d.start_y
+  if game.checkpoint then sx, sy = game.checkpoint[1], game.checkpoint[2] end
+  for _, p in ipairs({ party.jazz, party.riff }) do
+    p.lvl = lvl
+    p:reset(sx, sy)
+  end
+  lvl.party = party
+  if lvl.mode == "team" then
+    lvl.team = { lead = party.jazz, buddy = party.riff, buddy_alive = true, trail = {} }
+    lvl.players = { party.jazz }
+    party.riff.x = math.max(0, party.riff.x - F(24))
+  elseif lvl.mode == "coop" then
+    lvl.players = { party.jazz, party.riff }
+    party.riff.x = math.max(0, party.riff.x - F(24))
+  else
+    lvl.players = { party.jazz }
+  end
+  lvl.player = lvl.players[1]
   lvl.time_limit = (5 - lvl.difficulty) * 2 * 60 * 1000
   lvl.view_x, lvl.view_y = lvl.player:view(0, L.VIEW_H)
   lvl.energy_bar = F(64)
@@ -251,8 +279,8 @@ function Event:move(ms)
   elseif mv == 2 or mv == 31 or mv == 32 then
     if at == E_LEFT then self.dx = -ES_FAST elseif at == E_RIGHT or mv ~= 2 then self.dx = ES_FAST else self.dx = 0 end
   elseif mv == 3 then
-    if p.x + Player.PXO_R < self.x then self.dx = -ES_FAST
-    elseif p.x + Player.PXO_L > self.x + self.width then self.dx = ES_FAST
+    if p.x + p.PXO_R < self.x then self.dx = -ES_FAST
+    elseif p.x + p.PXO_L > self.x + self.width then self.dx = ES_FAST
     else self.dx = 0 end
   elseif mv == 4 or mv == 36 then
     if not lvl:mask_down(self.x + self.width // 2, self.y) then
@@ -296,11 +324,11 @@ function Event:move(ms)
   elseif mv == 33 then
     if p.facing and self.x + self.width < p.x then
       self.dx = ES_FAST
-      if self.y + self.height < p.y + Player.PYO_TOP then self.dy = ES_SLOW
+      if self.y + self.height < p.y + p.PYO_TOP then self.dy = ES_SLOW
       elseif self.y > p.y then self.dy = -ES_SLOW else self.dy = 0 end
     elseif not p.facing and self.x > p.x + F32 then
       self.dx = -ES_FAST
-      if self.y + self.height < p.y + Player.PYO_TOP then self.dy = ES_SLOW
+      if self.y + self.height < p.y + p.PYO_TOP then self.dy = ES_SLOW
       elseif self.y > p.y then self.dy = -ES_SLOW else self.dy = 0 end
     else
       self.dx, self.dy = 0, 0
@@ -350,8 +378,8 @@ function Event:step(ms)
         self:set_anim(E_LEFT)
       end
     elseif mv == 3 then
-      if p.x + Player.PXO_R < self.x then self:set_anim(E_LEFT)
-      elseif p.x + Player.PXO_L > self.x + self.width then self:set_anim(E_RIGHT) end
+      if p.x + p.PXO_R < self.x then self:set_anim(E_LEFT)
+      elseif p.x + p.PXO_L > self.x + self.width then self:set_anim(E_RIGHT) end
     elseif mv == 4 then
       if lvl:mask_down(self.x + self.width // 2, self.y) then
         if at == E_LEFT then
@@ -403,7 +431,7 @@ function Event:step(ms)
       end
     elseif mv ~= 1 and mv ~= 11 and mv ~= 16 and mv ~= 33 and mv ~= 21 and mv ~= 29 and mv ~= 30 then
       -- Most things face Jazz.
-      if p.x + Player.PXO_MID < self.x + self.width // 2 then self:set_anim(E_LEFT) else self:set_anim(E_RIGHT) end
+      if p.x + p.PXO_MID < self.x + self.width // 2 then self:set_anim(E_LEFT) else self:set_anim(E_RIGHT) end
     end
   end
   if self.anim_type == E_LFINISH or self.anim_type == E_RFINISH then return true end
@@ -440,11 +468,24 @@ function Event:step(ms)
   end
 
   if lvl.ending then return true end
-  -- Touching Jazz.
+  -- Touching the players (Jazz; Riff too in co-op).
+  local main = lvl.player
+  for _, q in ipairs(lvl.players) do
+    if not q.out then
+      lvl.player = q
+      self:touch(q, ms, k, def)
+    end
+  end
+  lvl.player = main
+  return true
+end
+
+function Event:touch(p, ms, k, def)
+  local lvl = self.lvl
   if def.modifier == 6 then
     if self.width > 0 and self.height > 0 and p:overlap(self.drawn_x, self.drawn_y - F4, self.width - F8, F8)
         and p.y <= F4 + (F(350) // 64) + self.drawn_y
-        and not lvl:mask_down(p.x + Player.PXO_MID, Player.PYO_TOP + self.drawn_y) then
+        and not lvl:mask_down(p.x + p.PXO_MID, p.PYO_TOP + self.drawn_y) then
       lvl:set_platform(self.gx, self.gy, self.dx // 64, self.drawn_y)
     else
       lvl:clear_player_event(self.gx, self.gy)
@@ -452,14 +493,13 @@ function Event:step(ms)
   elseif self.width > 0 and self.height > 0 and p:overlap(self.drawn_x + F2, self.drawn_y + F2, self.width - F4, self.height - F4) then
     if lvl:touch_event(def, self.gx, self.gy, ms) then
       if (lvl.hits[k] or 0) == 255 then
-        self.dx = (p.x + Player.PXO_MID > self.x + self.width // 2) and -400 * F1 or 400 * F1
+        self.dx = (p.x + p.PXO_MID > self.x + self.width // 2) and -400 * F1 or 400 * F1
         self.dy = 200 * F1
       else
         self:destroy(ms)
       end
     end
   end
-  return true
 end
 
 function Event:bridge_step(ms)
@@ -469,7 +509,20 @@ function Event:bridge_step(ms)
   if self.left_dip > length then self.left_dip = length end
   if self.right_dip > 0 then self.right_dip = self.right_dip - 5120 end
   if self.right_dip < 0 then self.right_dip = 0 end
-  local pdx = p.x + Player.PXO_MID - self.x
+  local main = lvl.player
+  for _, q in ipairs(lvl.players) do
+    if not q.out then
+      lvl.player = q
+      self:bridge_touch(q, length)
+    end
+  end
+  lvl.player = main
+  return true
+end
+
+function Event:bridge_touch(p, length)
+  local lvl = self.lvl
+  local pdx = p.x + p.PXO_MID - self.x
   local pdy
   if pdx < length // 2 then pdy = pdx // 8 else pdy = (length - pdx) // 8 end
   if p:overlap(self.x, self.y - F8 + pdy - F4, length, F8) and not lvl:mask_down(self.x + pdx, self.y - F8 + pdy - F32) then
@@ -479,7 +532,6 @@ function Event:bridge_step(ms)
   else
     lvl:clear_player_event(self.gx, self.gy)
   end
-  return true
 end
 
 function Event:draw(ms)
@@ -578,8 +630,8 @@ function L:set_platform(gx, gy, shift, new_y)
   local p = self.player
   p.event_type = Player.PE.PLATFORM
   p.event_x, p.event_y = gx, gy
-  if (shift < 0 and not self:mask_up(p.x + Player.PXO_L + shift, p.y + Player.PYO_MID))
-      or (shift > 0 and not self:mask_up(p.x + Player.PXO_R + shift, p.y + Player.PYO_MID)) then
+  if (shift < 0 and not self:mask_up(p.x + p.PXO_L + shift, p.y + p.PYO_MID))
+      or (shift > 0 and not self:mask_up(p.x + p.PXO_R + shift, p.y + p.PYO_MID)) then
     p.x = p.x + shift
   end
   p.y = new_y
@@ -631,8 +683,8 @@ function L:touch_event(def, gx, gy, ms)
   elseif m == 28 then
     local mag = def.magnitude_s
     if mag < 0 then
-      if not self:mask_down(p.x + Player.PXO_L + mag * 64, p.y + Player.PYO_MID) then p.x = p.x + mag * 64 end
-    elseif not self:mask_down(p.x + Player.PXO_R + mag * 64, p.y + Player.PYO_MID) then
+      if not self:mask_down(p.x + p.PXO_L + mag * 64, p.y + p.PYO_MID) then p.x = p.x + mag * 64 end
+    elseif not self:mask_down(p.x + p.PXO_R + mag * 64, p.y + p.PYO_MID) then
       p.x = p.x + mag * 64
     end
   elseif m == 29 then
@@ -677,6 +729,7 @@ function L:take_event(def, gx, gy, ms)
     p.energy = math.min(64, p.energy + p:hit_points())
   elseif m == 3 then
     p.energy = 64
+    lvl:team_revive()
   elseif m == 4 then
     p.lives = p.lives + 1
   elseif m == 5 then
@@ -685,6 +738,7 @@ function L:take_event(def, gx, gy, ms)
     lvl.time_limit = lvl.time_limit + 2 * 60 * 1000
   elseif m == 10 then
     lvl.checkpoint = { gx, gy }
+    lvl:team_revive()
   elseif m == 12 then
     p.fire_speed = p.fire_speed + 1
     p.fire_time = 0
@@ -751,7 +805,7 @@ function L:create_bullet(src, x, y, btype, facing, ms)
   end
   if set.usprite[dir] == 0 then return end
   local function new(d)
-    local b = { set = set, dir = d, x = x, y = y, time = ms + L.T_BULLET, player = src ~= nil }
+    local b = { set = set, dir = d, x = x, y = y, time = ms + L.T_BULLET, player = src ~= nil, owner = src }
     b.dx = set[4 + d] * 262144
     b.dy = set[8 + d] * 65536
     if src then
@@ -769,14 +823,17 @@ end
 
 function L:step_bullets(ms)
   local keep = {}
-  local p = self.player
   local src = player_source(self)
   for _, b in ipairs(self.shots) do
     local alive = ms <= b.time
     local w, h = F32, F32
     if b.sprite then local sw, sh = jazz.image_info(b.sprite); w, h = F(sw or 1), F(sh or 1) end
     if alive and not self.ending then
-      if not b.player and p:overlap(b.x, b.y, w, h) and p:hit(ms) then alive = false end
+      if not b.player then
+        for _, q in ipairs(self.players) do
+          if alive and not q.out and q:overlap(b.x, b.y, w, h) and q:hit(ms) then alive = false end
+        end
+      end
       if alive and b.player then
         for _, e in pairs(self.events_active) do
           if e:overlaps(b.x, b.y, w, h) and e:hit(src, 1, ms) then alive = false; break end
@@ -800,7 +857,8 @@ function L:step_bullets(ms)
         end
       else
         b.dy = b.dy + F32 * b.set[12]
-        if b.player and math.abs(p.dx + b.dx) > math.abs(b.dx) then b.x = b.x + p.dx // 64 end
+        local o = b.owner
+        if o and math.abs(o.dx + b.dx) > math.abs(b.dx) then b.x = b.x + o.dx // 64 end
       end
       b.x = b.x + b.dx // 64
       b.y = b.y + b.dy // 64
@@ -838,8 +896,10 @@ function L:step_end(ms)
     local left = self.time_limit - ms
     self.time_bonus = left > 0 and (left // 60000) * 100 or 0
     local need = ({ [0] = self.enemies_easy, self.enemies_easy, self.enemies_hard, self.enemies_turbo })[self.difficulty] or 0
-    self.enemy_percent = need > 0 and math.min(100, (p.enemies * 100) // need) or 0
-    self.item_percent = self.items > 0 and math.min(100, (p.items * 100) // self.items) or 0
+    local enemies, items = 0, 0
+    for _, q in ipairs({ self.party.jazz, self.party.riff }) do enemies, items = enemies + q.enemies, items + q.items end
+    self.enemy_percent = need > 0 and math.min(100, (enemies * 100) // need) or 0
+    self.item_percent = self.items > 0 and math.min(100, (items * 100) // self.items) or 0
     self.perfect = (self.enemy_percent == 100 and self.item_percent == 100) and 100 or 0
   elseif self.time_bonus > 0 then
     -- (The original counts one per frame at its speed: here one per step.)
@@ -874,29 +934,199 @@ end
 
 -- One step (1/64 s). inp: the controls. Returns nil, or "dead", "done",
 -- "time".
-function L:step(inp)
+-- ---- the team ----------------------------------------------------------------------------
+
+L.TRAIL = 12            -- the buddy runs this many of the lead's moves behind
+L.KO_TIME = 1500        -- a knocked-out lead tumbles off for this long
+L.RESPAWN_BLINK = 2000  -- co-op respawn / tag-team take-over: unhittable, blinking
+
+-- Tag team: the buddy takes over where the lead is, the lead drops behind.
+function L:team_swap(ms)
+  local t = self.team
+  if not t or not t.buddy_alive then return false end
+  local old, new = t.lead, t.buddy
+  local bx, by = new.x, new.y
+  for _, k in ipairs({ "x", "y", "dx", "dy", "udx", "facing", "event_type", "event_x", "event_y", "target_y",
+                       "reaction", "reaction_time", "fast_feet_time", "flying", "look_time", "fire_time" }) do
+    new[k] = old[k]
+  end
+  new.throw_until, new.gliding, new.blink = 0, false, old.blink
+  old.x, old.y, old.dx, old.dy, old.udx = bx, by, 0, 0, 0
+  old.reaction, old.event_type = Player.PR.NONE, Player.PE.NONE
+  t.lead, t.buddy = new, old
+  self.players = { new }
+  self.player = new
+  return true
+end
+
+-- Team throw: Jazz tosses Riff high and forward, and Riff takes the lead.
+function L:team_throw(ms)
+  local t = self.team
+  if not t or not t.buddy_alive or t.lead.kind ~= "jazz" or t.buddy.kind ~= "riff" then return end
+  local j = t.lead
+  if not (j:mask_down(F4) or j.event_type == Player.PE.PLATFORM) then return end
+  self:team_swap(ms)
+  local r = t.lead
+  r.y = r.y - F8
+  r.target_y = r.y - F(150)
+  r.dy = -F(500)
+  r.udx = r.facing and F(220) or -F(220)
+  r.event_type = Player.PE.NONE
+  r.throw_until = ms + 600
+  self:play_level_sound(1)
+end
+
+-- The lead is out of energy but the buddy isn't: the lead tumbles off and
+-- the buddy carries on with full energy (no life lost), as in DKC.
+function L:team_ko(ms)
+  local t = self.team
+  local old = t.lead
+  old.lives = old.lives + 1          -- (kill() took one)
+  self.ko = { p = old, x = old.x, y = old.y, dy = -F(260), dx = old.facing and -F(60) or F(60), until_ms = ms + L.KO_TIME }
+  self:team_swap(ms)
+  t.buddy_alive = false
+  local new = t.lead
+  new.energy = 64
+  new.reaction, new.reaction_time, new.blink = Player.PR.INVINCIBLE, ms + L.RESPAWN_BLINK, true
+  old.anim_type = old.facing and Player.PA.RHURT or Player.PA.LHURT
+end
+
+-- A checkpoint or a full-energy carrot brings the buddy back.
+function L:team_revive()
+  local t = self.team
+  if not t or t.buddy_alive then return end
+  t.buddy_alive = true
+  t.trail = {}
+  local b, l = t.buddy, t.lead
+  b.x, b.y, b.facing = l.x, l.y, l.facing
+  b.reaction = Player.PR.NONE
+  self.ko = nil
+end
+
+-- The buddy follows the lead's footsteps.
+function L:team_follow(ms)
+  local t = self.team
+  local l, b = t.lead, t.buddy
+  local tr = t.trail
+  local last = tr[#tr]
+  if not last or last.x ~= l.x or last.y ~= l.y then
+    tr[#tr + 1] = { x = l.x, y = l.y, facing = l.facing, anim = l.anim_type }
+    if #tr > 64 then table.remove(tr, 1) end
+  end
+  local snap = tr[math.max(1, #tr - L.TRAIL)]
+  if snap and #tr > L.TRAIL then
+    b.x, b.y, b.facing, b.anim_type = snap.x, snap.y, snap.facing, snap.anim
+  end
+  -- Caught up: stand and face the lead.
+  if not last or (last.x == l.x and last.y == l.y) then
+    b.facing = l.x >= b.x
+    b.anim_type = b.facing and Player.PA.RSTAND or Player.PA.LSTAND
+  end
+  b.reaction, b.gliding = Player.PR.NONE, false
+  if b.anim_type == Player.PA.GLIDE and b.kind ~= "riff" then b.anim_type = b.facing and Player.PA.RFALL or Player.PA.LFALL end
+end
+
+-- ---- one step ----------------------------------------------------------------------------
+
+-- One step (1/64 s). inputs: the controls of player 1 (and player 2 in
+-- co-op), or one control table. Returns nil, or "dead", "done".
+function L:step(inputs)
+  if inputs and inputs[1] == nil then inputs = { inputs } end
+  inputs = inputs or {}
   self.step_n = self.step_n + 1
   self.ms = self.step_n * 1000 // 64
-  local ms, p = self.ms, self.player
+  local ms = self.ms
   self:activate_events()
   self:step_bullets(ms)
-  p.last_input = inp
-  p:control(inp, ms)
+  for i, p in ipairs(self.players) do
+    if not p.out then
+      local inp = (self.mode == "coop" and inputs[i]) or (i == 1 and inputs[1]) or {}
+      p.last_input = inp
+      p:control(inp, ms)
+    end
+  end
+  if self.team then
+    local inp = inputs[1] or {}
+    if inp.throw then self:team_throw(ms) elseif inp.swap then self:team_swap(ms) end
+  end
   for k, e in pairs(self.events_active) do
     if not e:step(ms) then if self.events_active[k] == e then self.events_active[k] = nil end end
   end
-  p:move(ms)
-  local r = p:react(ms)
-  if r == "dead" then return "dead" end
+  for _, p in ipairs(self.players) do if not p.out then p:move(ms) end end
+  if self.team then
+    if self.team.lead.reaction == Player.PR.KILLED and self.team.buddy_alive then self:team_ko(ms) end
+    if self.team.buddy_alive then self:team_follow(ms) end
+  end
+  if self.ko then
+    local k = self.ko
+    k.dy = k.dy + F(36) // 1
+    k.x, k.y = k.x + k.dx // 64, k.y + k.dy // 64
+    if ms > k.until_ms then self.ko = nil end
+  end
+  -- Deaths.
+  for i, p in ipairs(self.players) do
+    if not p.out and p:react(ms) == "dead" then
+      if self.mode == "coop" then
+        local other = self.players[3 - i]
+        if other and not other.out and other.energy > 0 then
+          if p.lives >= 0 then
+            -- Back in at the partner, blinking.
+            p:reset(0, 0)
+            p.x, p.y, p.facing = other.x, other.y, other.facing
+            p.reaction, p.reaction_time, p.blink = Player.PR.INVINCIBLE, ms + L.RESPAWN_BLINK, true
+          else
+            p.out = true
+          end
+        else
+          return "dead"
+        end
+      else
+        return "dead"
+      end
+    end
+  end
+  for _, p in ipairs(self.players) do
+    if p.blink and p.reaction ~= Player.PR.INVINCIBLE then p.blink = false end
+  end
   if self.ending then
     self:step_end(ms)
     if self.return_time and ms > self.return_time then return "done" end
   end
-  if not self.ending and ms > self.time_limit and self.difficulty >= 2 then p:kill(ms) end
-  -- The view follows Jazz, catching up when he's fast.
-  local ovx, ovy = self.view_x, self.view_y
+  if not self.ending and ms > self.time_limit and self.difficulty >= 2 then
+    for _, p in ipairs(self.players) do if not p.out then p:kill(ms) end end
+  end
+  self:step_view(ms)
+  return nil
+end
+
+-- The view follows the lead (or, in co-op, sits between the two), catching
+-- up when they're fast. A co-op partner left far behind for a second is
+-- brought up to the other.
+function L:step_view(ms)
+  local live = {}
+  for _, p in ipairs(self.players) do if not p.out then live[#live + 1] = p end end
+  if #live == 0 then live = { self.players[1] } end
+  local p = live[1]
   local vx, vy = p:view(ms, L.VIEW_H)
   local speed = (math.abs(p.dx) + math.abs(p.dy)) // 16384
+  if #live == 2 then
+    local q = live[2]
+    local qx, qy = q:view(ms, L.VIEW_H)
+    if math.abs(q.x - p.x) > F(260) or math.abs(q.y - p.y) > F(130) then
+      self.apart = (self.apart or 0) + 1
+      if self.apart > 64 then
+        q.x, q.y, q.dx, q.dy, q.udx = p.x, p.y, 0, 0, 0
+        q.reaction, q.reaction_time, q.blink = Player.PR.INVINCIBLE, ms + 1000, true
+        self.apart = 0
+        qx, qy = vx, vy
+      end
+    else
+      self.apart = 0
+    end
+    vx, vy = (vx + qx) // 2, (vy + qy) // 2
+    speed = math.max(speed, (math.abs(q.dx) + math.abs(q.dy)) // 16384)
+  end
+  local ovx, ovy = self.view_x, self.view_y
   local mspf = 16
   if speed > 0 and mspf < speed then
     vx = (ovx * (speed - mspf) + vx * mspf) // speed
@@ -904,7 +1134,6 @@ function L:step(inp)
   end
   self.view_x = math.max(0, math.min(vx, T(LW) - F(320)))
   self.view_y = math.max(0, math.min(vy, T(LH) - F(L.VIEW_H)))
-  return nil
 end
 
 -- ---- drawing -------------------------------------------------------------------------------
@@ -984,7 +1213,19 @@ function L:draw()
   end
   jazz.draw_tiles(ivx, ivy, 0, ms, L.VIEW_H)
   for _, e in pairs(self.events_active) do e:draw(ms) end
-  self.player:draw(vx, vy, ms)
+  if self.team and self.team.buddy_alive then self.team.buddy:draw(vx, vy, ms) end
+  if self.ko then
+    local k = self.ko
+    local p = k.p
+    local px, py = p.x, p.y
+    p.x, p.y = k.x, k.y
+    p:draw(vx, vy, ms)
+    p.x, p.y = px, py
+  end
+  for i = #self.players, 1, -1 do
+    local p = self.players[i]
+    if not p.out then p:draw(vx, vy, ms) end
+  end
   self:draw_bullets()
   jazz.draw_tiles(ivx, ivy, 1, ms, L.VIEW_H)
   jazz.clip()
@@ -1047,6 +1288,38 @@ function L:draw_panel(ms)
     jazz.rect(20, 200 - 13, w, 7, color)
   end
   jazz.rect(20 + w, 200 - 13, 64 - w, 7, 31)
+  self:draw_party(ms)
+end
+
+-- The partner: tag team shows who's waiting (dimmed when knocked out);
+-- co-op shows player 2's energy.
+function L:draw_party(ms)
+  if self.team then
+    local b = self.team.buddy
+    local id
+    if b.kind == "riff" then
+      local f = require("game.riff").anims.stand
+      id = f and f[1].id
+    else
+      local a = self.anims[self.player_anims[Player.PA.RSTAND]]
+      id = a and a.frames[1] and self.sprites[a.frames[1].sprite]
+    end
+    if id then
+      local w, h = jazz.image_info(id)
+      jazz.rect(3, 3, w + 4, h + 4, 31)
+      jazz.image(id, 5, 5, 0, not self.team.buddy_alive and 13 or nil)
+    end
+  elseif self.mode == "coop" then
+    local p2 = self.players[2]
+    local f = require("game.riff").anims.stand
+    if f then jazz.image(f[1].id, 4, 4) end
+    if p2 and not p2.out then
+      jazz.rect(30, 8, 66, 9, 31)
+      local e = math.max(0, p2.energy)
+      local color = e > 38 and 52 or e > 25 and 75 or 32
+      if e > 0 then jazz.rect(31, 9, e, 7, color) end
+    end
+  end
 end
 
 L.E = { LEFT = E_LEFT, RIGHT = E_RIGHT, LFINISH = E_LFINISH, RFINISH = E_RFINISH, NOANIM = E_NOANIM }

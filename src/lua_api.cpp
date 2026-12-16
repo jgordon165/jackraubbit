@@ -15,6 +15,7 @@ extern "C" {
 #include <map>
 #include <memory>
 
+#include "formats/fsx.h"
 #include "formats/jazz.h"
 #include "formats/scene.h"
 
@@ -206,6 +207,39 @@ int l_image_info(lua_State* L) {   // -> w, h, x_offset, y_offset | nil
     lua_pushinteger(L, im->width); lua_pushinteger(L, im->height);
     lua_pushinteger(L, im->x_offset); lua_pushinteger(L, im->y_offset);
     return 4;
+}
+
+// script_file(name) -> bytes | nil: a file under scripts/ (Riff's sprites).
+int l_script_file(lua_State* L) {
+    auto* e = E(L);
+    std::string name = luaL_checkstring(L, 1);
+    if (name.find("..") != std::string::npos) { lua_pushnil(L); return 1; }
+    Bytes b = read_file(fsx::join(e->scripts_dir, name));
+    if (b.empty()) { lua_pushnil(L); return 1; }
+    lua_pushlstring(L, reinterpret_cast<const char*>(b.data()), b.size());
+    return 1;
+}
+
+// sheet_image(bytes, sheet_w, x, y, w, h [, key [, x_offset, y_offset]]) -> id:
+// a rectangle of a paletted sheet (one byte a pixel) as an image.
+int l_sheet_image(lua_State* L) {
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 1, &n);
+    int sw = int(luaL_checkinteger(L, 2));
+    int x = int(luaL_checkinteger(L, 3)), y = int(luaL_checkinteger(L, 4));
+    int w = int(luaL_checkinteger(L, 5)), h = int(luaL_checkinteger(L, 6));
+    Image im;
+    im.width = std::max(0, w); im.height = std::max(0, h);
+    im.key = int(luaL_optinteger(L, 7, kSpriteKey));
+    im.x_offset = int(luaL_optinteger(L, 8, 0)); im.y_offset = int(luaL_optinteger(L, 9, 0));
+    im.pixels.assign(size_t(im.width) * size_t(im.height), uint8_t(im.key < 0 ? 0 : im.key));
+    for (int yy = 0; yy < im.height; ++yy)
+        for (int xx = 0; xx < im.width; ++xx) {
+            size_t src = size_t(y + yy) * size_t(sw) + size_t(x + xx);
+            if (src < n) im.pixels[size_t(yy * im.width + xx)] = uint8_t(s[src]);
+        }
+    lua_pushinteger(L, add_image(std::move(im)));
+    return 1;
 }
 
 // load_menu() -> {palette, background, highlight, difficulty_palette,
@@ -950,7 +984,7 @@ void register_lua_api(lua_State* L, Engine* e) {
         {"palette", l_palette}, {"palette_copy", l_palette_copy}, {"palette_rgb", l_palette_rgb},
         {"fade", l_fade}, {"flash", l_flash},
         {"clear", l_clear}, {"rect", l_rect}, {"pixel", l_pixel}, {"clip", l_clip}, {"sys_text", l_sys_text},
-        {"image", l_image}, {"image_info", l_image_info},
+        {"image", l_image}, {"image_info", l_image_info}, {"script_file", l_script_file}, {"sheet_image", l_sheet_image},
         {"load_menu", l_load_menu}, {"load_panel", l_load_panel},
         {"load_scene", l_load_scene}, {"scene_anim", l_scene_anim}, {"text_raw", l_text_raw}, {"text_raw_width", l_text_raw_width},
         {"load_planet", l_load_planet}, {"image_scaled", l_image_scaled}, {"dissolve", l_dissolve},

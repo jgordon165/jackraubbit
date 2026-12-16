@@ -35,6 +35,15 @@ local KEYS = {
   -- Cutscenes: the original pages on Enter and the arrows only, so mashing
   -- jump or fire at a level's end doesn't skip them. (The Xbox 360's A
   -- arrives as Alt: it pages there.)
+  -- Tag team: swap who leads; Jazz throws Riff.
+  swap = { "Tab", "Left Shift", "pad_y" },
+  throw = { "T", "pad_rightshoulder" },
+  -- Co-op player 2: a PC's second controller (pad2_...), or the keyboard.
+  -- (On the Xbox 360 the second pad is read by port: scenes/play.lua.)
+  p2_left = { "J", "pad2_dpleft", "pad2_stick_left" }, p2_right = { "L", "pad2_dpright", "pad2_stick_right" },
+  p2_up = { "I", "pad2_dpup", "pad2_stick_up" }, p2_down = { "K", "pad2_dpdown", "pad2_stick_down" },
+  p2_jump = { "U", "pad2_a" }, p2_fire = { "O", "pad2_x", "pad2_trigger_right" },
+  p2_change = { "Y", "pad2_b", "pad2_leftshoulder" },
   advance = { "Return", "Keypad Enter", "Right", "Down", "pad_a", "pad_start" },
   retreat = { "Left", "Up" },
   leave = { "Escape", "pad_back" },
@@ -42,7 +51,10 @@ local KEYS = {
 }
 M.KEYS = KEYS
 
-if jazz and jazz.platform == "xenon" then table.insert(KEYS.advance, "Left Alt") end
+if jazz and jazz.platform == "xenon" then
+  table.insert(KEYS.advance, "Left Alt")
+  table.insert(KEYS.throw, "F1")     -- RB arrives as F1 there
+end
 
 -- The original's menu sound (SOUNDS.000's ORB10S), on choosing an entry.
 function M.confirm_sound()

@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
     std::string main_lua = sdir + "/main.lua";
     log_line("data: " + eng->data.dir() + (eng->data_error.empty() ? "" : " (" + eng->data_error + ")"));
     log_line("scripts: " + sdir);
+    eng->scripts_dir = sdir;
     if (luaL_dofile(L, main_lua.c_str()) != LUA_OK) {
         g_last_error = std::string("lua: ") + lua_tostring(L, -1);
         log_line(g_last_error);

@@ -21,7 +21,12 @@ Controls
   A                      jump (swim up); choose in menus
   X or right trigger     fire
   B or LB                change weapon; back in menus
+  Y                      tag team: swap Jazz and Riff
+  RB                     tag team: Jazz throws Riff
   START                  game menu (continue / quit game)
+
+Two players: choose TWO PLAYERS after the difficulty; the second controller
+plays Riff (stick or D-pad, A jump, X or right trigger fire, B change weapon).
   BACK                   choose in menus
 
 If the data files aren't found, the screen says so and shows the folder it
