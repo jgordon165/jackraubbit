@@ -43,6 +43,7 @@ def shade(idx, steps):
             return max(lo, min(hi, idx + steps))
     return idx
 EYE, PUPIL = 0, 15
+BLUSH = 81                       # a soft magenta (purple in every world)
 NOSE = 29
 GUN, GUN_LIGHT, GUN_DARK, GUN_TIP = 9, 6, 12, 24
 MEMBRANE, MEMBRANE_EDGE = 92, 94
@@ -89,6 +90,7 @@ class Pose:
         self.spin = None        # degrees: the whole body rolled (thrown)
         self.gun = True
         self.swim = 0.0
+        self.head = None
         self.__dict__.update(kw)
 
 
@@ -226,39 +228,45 @@ def draw(ctx, p):
     hx = hip[0] + neck[0] * math.cos(lr) - neck[1] * math.sin(lr)
     hy = hip[1] + neck[0] * math.sin(lr) + neck[1] * math.cos(lr)
 
-    # The head: big (he's a kid), round ears, a big eye, a red bandana like
-    # his hero's with its tails flying back.
+    # The head: big and round (he's a kid), round ears, big shiny eyes (the
+    # far one peeking past his snout), a button nose, a blush, and a purple
+    # bandana like his hero's with its tails flying back.
     hx += 1.5
-    hy -= 3.0
-    for ex, ey in ((-3.0, -6.5), (1.5, -7.5)):
-        shaded_ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.3, 3.0, FUR_DARK if ex < 0 else FUR, -15, light=False)
-        ellipse(ctx, hx + ex - p.ears + 0.3, hy + ey + 0.6, 1.0, 1.6, BELLY_SHADE, -15)
-    shaded_ellipse(ctx, hx, hy, 6.4, 5.8, FUR)
-    shaded_ellipse(ctx, hx + 3.2, hy + 2.2, 3.6, 2.6, BELLY, light=False)   # muzzle
-    ellipse(ctx, hx + 6.3, hy + 1.2, 1.2, 1.0, NOSE)             # nose
+    hy -= 3.4
+    for ex, ey in ((-3.4, -6.6), (1.2, -7.6)):
+        shaded_ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.7, 3.2, FUR_DARK if ex < 0 else FUR, -10, light=False)
+        ellipse(ctx, hx + ex - p.ears + 0.3, hy + ey + 0.5, 1.3, 1.9, BLUSH if ex > 0 else BELLY_SHADE, -10)
+    shaded_ellipse(ctx, hx, hy, 6.9, 6.4, FUR)
+    stamped = p.spin is None and not p.hurt
+    if not stamped:
+        shaded_ellipse(ctx, hx + 3.9, hy + 2.9, 2.9, 2.0, BELLY, light=False)   # snout
+        ellipse(ctx, hx + 6.3, hy + 2.1, 1.1, 0.9, NOSE)                         # button nose
     # bandana
     ctx.save()
-    ctx.rectangle(hx - 7, hy - 4.6, 14, 2.6)
+    ctx.rectangle(hx - 8, hy - 5.2, 16, 2.4)
     ctx.clip()
-    ellipse(ctx, hx, hy, 6.6, 6.0, BAND)
+    ellipse(ctx, hx, hy, 7.1, 6.6, BAND)
     ctx.restore()
     ctx.save()
-    ctx.rectangle(hx - 7, hy - 4.6, 14, 1.0)
+    ctx.rectangle(hx - 8, hy - 5.2, 16, 0.9)
     ctx.clip()
-    ellipse(ctx, hx, hy, 6.6, 6.0, BAND_LIGHT)
+    ellipse(ctx, hx, hy, 7.1, 6.6, BAND_LIGHT)
     ctx.restore()
     f = p.band
-    poly(ctx, [(hx - 5.5, hy - 3.8), (hx - 11, hy - 6 - f), (hx - 12, hy - 3 - f), (hx - 6, hy - 2.2)], BAND)
-    poly(ctx, [(hx - 5.5, hy - 3.0), (hx - 10, hy - 0.5 + f), (hx - 11.5, hy + 1.5 + f), (hx - 6, hy - 1.6)], BAND_DARK)
-    # eye
+    poly(ctx, [(hx - 6.0, hy - 4.3), (hx - 11.5, hy - 6.5 - f), (hx - 12.5, hy - 3.5 - f), (hx - 6.5, hy - 2.8)], BAND)
+    poly(ctx, [(hx - 6.0, hy - 3.5), (hx - 10.5, hy - 1.0 + f), (hx - 12.0, hy + 1.0 + f), (hx - 6.5, hy - 2.2)], BAND_DARK)
+    # eyes
     if p.hurt:
-        capsule(ctx, hx + 1.0, hy - 1.6, hx + 4.0, hy + 0.6, 0.55, PUPIL)
-        capsule(ctx, hx + 1.0, hy + 0.6, hx + 4.0, hy - 1.6, 0.55, PUPIL)
-    else:
-        ellipse(ctx, hx + 2.6, hy - 0.6, 2.0, 2.4, EYE)
-        ellipse(ctx, hx + 3.4, hy - 0.6 - p.look * 0.9, 1.0, 1.4, PUPIL)
-    # a grin
-    capsule(ctx, hx + 3.0, hy + 3.4, hx + 5.2, hy + 3.0, 0.45, FUR_EDGE)
+        capsule(ctx, hx + 1.2, hy - 1.4, hx + 4.0, hy + 1.0, 0.55, PUPIL)
+        capsule(ctx, hx + 1.2, hy + 1.0, hx + 4.0, hy - 1.4, 0.55, PUPIL)
+    elif not stamped:
+        lk = p.look * 0.8
+        ellipse(ctx, hx + 5.5, hy - 0.4, 1.0, 2.0, EYE)                      # far eye, peeking
+        ellipse(ctx, hx + 5.8, hy - 0.2 - lk, 0.7, 1.4, PUPIL)
+        ellipse(ctx, hx + 2.4, hy - 0.2, 2.3, 2.9, EYE)                      # near eye
+        ellipse(ctx, hx + 3.0, hy + 0.1 - lk, 1.6, 2.2, PUPIL)
+        ellipse(ctx, hx + 3.5, hy - 0.9 - lk, 0.65, 0.75, EYE)               # glint
+    p.head = (AX + hx, AY + hy) if stamped else None
 
     # Near leg.
     leg(p.legs[0], p.knees[0], FUR, FUR_DARK)
@@ -292,6 +300,41 @@ def draw(ctx, p):
     shaded_ellipse(ctx, ex, ey, 1.6, 1.5, FUR_LIGHT, light=False)   # hand
 
 
+# Riff's face, pixel by pixel (a drawn face this small comes out muddled).
+# Facing right; the column marked by the origin (row 4, col 2 here) sits on
+# the head's centre. W eye white, K pupil, G glint, M snout, N nose,
+# B blush, S smile, . leave as drawn. `look` moves the pupils up or down.
+FACE = [
+    "...WWW...",
+    "..WWKKW..",
+    "..WWKGW.W",
+    "..WWKKW.K",
+    "...WWWMMN",
+    ".B...MSM.",
+]
+FACE_ORIGIN = (2, 3)        # the head centre's place in FACE (col, row)
+FACE_COLOURS = {"W": EYE, "K": PUPIL, "G": EYE, "M": BELLY, "N": NOSE, "B": BLUSH, "S": FUR_EDGE}
+
+
+def stamp_face(px, p):
+    if not p.head:
+        return
+    cx, cy = int(round(p.head[0])), int(round(p.head[1]))
+    shift = -1 if p.look > 0.5 else (1 if p.look < -0.5 else 0)
+    for r, row in enumerate(FACE):
+        for c, ch in enumerate(row):
+            if ch == ".":
+                continue
+            x, y = cx + c - FACE_ORIGIN[0], cy + r - FACE_ORIGIN[1]
+            if ch in "KG" and shift:
+                # Pupils look up or down within the eye.
+                y += shift
+                if not (0 <= y < CH) or not FACE[r + shift][c] in "WKG" if 0 <= r + shift < len(FACE) else True:
+                    continue
+            if 0 <= x < CW and 0 <= y < CH and px[y][x] != KEY:
+                px[y][x] = FACE_COLOURS[ch]
+
+
 def render(p):
     """One frame: (w, h, indices) cropped, and the anchor within it."""
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, CW * SS, CH * SS)
@@ -320,6 +363,7 @@ def render(p):
             elif best == KEY:
                 best = max((kv for kv in votes.items() if kv[0] != KEY), key=lambda kv: kv[1])[0]
             px[y][x] = best
+    stamp_face(px, p)
     # A dark edge where the sprite meets the background.
     out = [row[:] for row in px]
     for y in range(CH):
