@@ -6,9 +6,11 @@ a pixel, 254 transparent), scripts/sprites/riff.lua (each frame's place in
 it and its anchor) and assets/riff_preview.png (a zoomed sheet to look at).
 
 Riff uses only the palette colours Jazz's own sprites use, which are the same
-in every world: the browns (88..95), the bandana reds (32..44), the greys and
-white (0..15) and the dark purples (23..29). Shapes are drawn at 4x without
-antialiasing, reduced to single pixels by majority, then given a dark edge.
+in every world: the browns (88..95), the greys and white (0..15), the
+purples 80..86 (his bandana) and 23..29 (his blaster's tip). Shapes are drawn at 4x without antialiasing,
+each with a shadow on its lower back side and a highlight towards the light
+(up and in front), as Jazz is shaded; then reduced to single pixels by
+majority and given a dark edge.
 
     python3 tools/make_riff.py
 """
@@ -26,10 +28,20 @@ CW, CH = 40, 36        # a frame's cell, in pixels
 AX, AY = 20, 34        # the anchor (between the feet) in the cell
 
 # Palette indices (shared by every world's palette).
-FUR, FUR_LIGHT, FUR_DARK, FUR_EDGE = 91, 89, 93, 95
+FUR, FUR_LIGHT, FUR_DARK, FUR_EDGE = 90, 88, 93, 95
 TAIL, TAIL_LIGHT = 90, 88
-BELLY, BELLY_SHADE = 1, 4
-BAND, BAND_LIGHT, BAND_DARK = 36, 33, 40
+BELLY, BELLY_SHADE = 1, 5
+BAND, BAND_LIGHT, BAND_DARK = 82, 80, 85
+
+# Each colour's shadow and highlight (two steps down and up its ramp).
+RAMPS = ((88, 95), (80, 86), (23, 29), (0, 15))
+
+
+def shade(idx, steps):
+    for lo, hi in RAMPS:
+        if lo <= idx <= hi:
+            return max(lo, min(hi, idx + steps))
+    return idx
 EYE, PUPIL = 0, 15
 NOSE = 29
 GUN, GUN_LIGHT, GUN_DARK, GUN_TIP = 9, 6, 12, 24
@@ -37,7 +49,7 @@ MEMBRANE, MEMBRANE_EDGE = 92, 94
 
 # Each ramp's darkest colour, for the outline.
 EDGE = {}
-for lo, hi in ((88, 95), (32, 44), (0, 15), (23, 29)):
+for lo, hi in ((88, 95), (80, 86), (0, 15), (23, 29)):
     for i in range(lo, hi + 1):
         EDGE[i] = hi if lo != 0 else 15
 EDGE[BELLY] = 6
@@ -52,6 +64,8 @@ PREVIEW = {0: (255, 255, 255), 1: (239, 239, 239), 2: (223, 223, 223), 3: (211, 
            27: (40, 0, 117), 28: (28, 0, 85), 29: (16, 0, 52), 32: (255, 56, 0), 33: (239, 44, 0),
            34: (227, 36, 0), 35: (215, 28, 0), 36: (203, 20, 0), 37: (190, 12, 0), 38: (178, 4, 0),
            39: (166, 0, 0), 40: (150, 0, 0), 41: (134, 0, 0), 42: (117, 0, 0), 43: (105, 0, 0), 44: (89, 0, 0),
+           80: (211, 0, 211), 81: (186, 32, 186), 82: (162, 20, 162), 83: (142, 12, 142), 84: (117, 8, 117),
+           85: (97, 4, 97), 86: (73, 0, 73),
            88: (255, 125, 0), 89: (227, 109, 0), 90: (199, 93, 0), 91: (170, 81, 0), 92: (146, 69, 0),
            93: (117, 52, 0), 94: (89, 40, 0), 95: (65, 28, 0)}
 
@@ -93,6 +107,33 @@ def ellipse(ctx, x, y, rx, ry, idx, rot=0.0):
     ctx.fill()
 
 
+def shaded_ellipse(ctx, x, y, rx, ry, idx, rot=0.0, light=True):
+    """An ellipse with a shadow crescent on its lower back side and, if
+    `light`, a highlight crescent at its upper front."""
+    def path(ox, oy, sx=1.0, sy=1.0):
+        ctx.save()
+        ctx.translate(x + ox, y + oy)
+        ctx.rotate(math.radians(rot))
+        ctx.scale(rx * sx, ry * sy)
+        ctx.arc(0, 0, 1, 0, 2 * math.pi)
+        ctx.restore()
+    path(0, 0)
+    label(ctx, shade(idx, 2))
+    ctx.fill()
+    # The lit part: the ellipse moved towards the light, inside the original.
+    ctx.save()
+    path(0, 0)
+    ctx.clip()
+    path(rx * 0.22, -ry * 0.24)
+    label(ctx, idx)
+    ctx.fill()
+    if light:
+        path(rx * 0.42, -ry * 0.5, 0.55, 0.45)
+        label(ctx, shade(idx, -2))
+        ctx.fill()
+    ctx.restore()
+
+
 def capsule(ctx, x0, y0, x1, y1, r, idx):
     ctx.set_line_width(2 * r)
     ctx.set_line_cap(cairo.LINE_CAP_ROUND)
@@ -118,16 +159,18 @@ def draw(ctx, p):
         ctx.translate(0, -12)
         ctx.rotate(math.radians(p.spin))
         ctx.translate(0, 12)
-    crouch = p.crouch * 5
-    hip = (-1.0, -9.0 + p.bob + crouch)
+    crouch = p.crouch * 2.5
+    hip = (-1.0, -5.5 + p.bob + crouch)
 
     def leg(angle, lift, idx, foot_idx):
+        # Short legs (he's a kid): half Jazz's proportion.
         a = math.radians(angle)
-        length = 7.0 - crouch * 0.4
+        length = 3.5 - crouch * 0.2
         kx = hip[0] + math.sin(a) * length
-        ky = hip[1] + math.cos(a) * length - lift
-        capsule(ctx, hip[0], hip[1], kx, ky, 2.1, idx)
-        ellipse(ctx, kx + 1.6, ky + 0.6, 3.0, 1.6, foot_idx)
+        ky = hip[1] + math.cos(a) * length - lift * 0.6
+        capsule(ctx, hip[0], hip[1], kx, ky, 2.1, shade(idx, 2))
+        capsule(ctx, hip[0] + 0.4, hip[1] - 0.4, kx + 0.4, ky - 0.4, 1.3, idx)
+        shaded_ellipse(ctx, kx + 1.6, ky + 0.6, 2.8, 1.5, foot_idx, light=False)
 
     # The far leg and arm first, darker.
     leg(p.legs[1], p.knees[1], FUR_DARK, FUR_DARK)
@@ -136,13 +179,24 @@ def draw(ctx, p):
     ctx.save()
     ctx.translate(hip[0] - 3, hip[1] - 1)
     ctx.rotate(math.radians(-p.tail))
-    ctx.move_to(0, 0)
-    ctx.curve_to(-9, 2, -13, -8, -9, -16)
-    ctx.curve_to(-6, -22, 2, -21, 1, -15)
-    ctx.curve_to(-4, -16, -5, -9, -1, -5)
-    ctx.close_path()
+
+    def tail_path():
+        ctx.move_to(0, 0)
+        ctx.curve_to(-9, 2, -13, -8, -9, -16)
+        ctx.curve_to(-6, -22, 2, -21, 1, -15)
+        ctx.curve_to(-4, -16, -5, -9, -1, -5)
+        ctx.close_path()
+    tail_path()
+    label(ctx, shade(TAIL, 3))
+    ctx.fill()
+    ctx.save()
+    tail_path()
+    ctx.clip()
+    ctx.translate(1.3, -1.2)
+    tail_path()
     label(ctx, TAIL)
     ctx.fill()
+    ctx.restore()
     ctx.move_to(-9, -16)
     ctx.curve_to(-6, -22, 2, -21, 1, -15)
     ctx.curve_to(-3, -17, -6, -15, -9, -16)
@@ -156,14 +210,16 @@ def draw(ctx, p):
         poly(ctx, [(hip[0] - 6, hip[1] + 2), (hip[0] - 12 * s, hip[1] - 4), (hip[0] - 9 * s - 2, hip[1] - 12),
                    (hip[0] + 9 * s + 3, hip[1] - 13), (hip[0] + 12 * s + 2, hip[1] - 5), (hip[0] + 6, hip[1] + 2)],
              MEMBRANE)
+        poly(ctx, [(hip[0] - 6, hip[1] + 2), (hip[0] - 12 * s, hip[1] - 4), (hip[0] + 12 * s + 2, hip[1] - 5), (hip[0] + 6, hip[1] + 2)],
+             shade(MEMBRANE, 2))
 
     # The body, leaning, with a white belly.
     ctx.save()
     ctx.translate(hip[0], hip[1])
     ctx.rotate(math.radians(p.lean))
-    ellipse(ctx, 0.5, -5.5, 5.2, 6.5, FUR)
-    ellipse(ctx, 2.2, -4.5, 3.0, 5.0, BELLY)
-    ellipse(ctx, 2.6, -1.8, 2.4, 2.2, BELLY_SHADE)
+    shaded_ellipse(ctx, 0.5, -5.5, 5.2, 6.5, FUR)
+    shaded_ellipse(ctx, 2.2, -4.5, 3.0, 5.0, BELLY, light=False)
+    ellipse(ctx, 2.6, -1.8, 2.4, 1.8, BELLY_SHADE)
     neck = (1.0, -11.0)
     ctx.restore()
     lr = math.radians(p.lean)
@@ -175,10 +231,10 @@ def draw(ctx, p):
     hx += 1.5
     hy -= 3.0
     for ex, ey in ((-3.0, -6.5), (1.5, -7.5)):
-        ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.3, 3.0, FUR_DARK if ex < 0 else FUR, -15)
+        shaded_ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.3, 3.0, FUR_DARK if ex < 0 else FUR, -15, light=False)
         ellipse(ctx, hx + ex - p.ears + 0.3, hy + ey + 0.6, 1.0, 1.6, BELLY_SHADE, -15)
-    ellipse(ctx, hx, hy, 6.4, 5.8, FUR)
-    ellipse(ctx, hx + 3.2, hy + 2.2, 3.6, 2.6, BELLY)            # muzzle
+    shaded_ellipse(ctx, hx, hy, 6.4, 5.8, FUR)
+    shaded_ellipse(ctx, hx + 3.2, hy + 2.2, 3.6, 2.6, BELLY, light=False)   # muzzle
     ellipse(ctx, hx + 6.3, hy + 1.2, 1.2, 1.0, NOSE)             # nose
     # bandana
     ctx.save()
@@ -213,7 +269,9 @@ def draw(ctx, p):
     ex, ey = sx + math.cos(a) * 5.0, sy - math.sin(a) * 5.0
     if p.swim:
         ex, ey = sx + 4.0, sy - 2.0 + p.swim
-    capsule(ctx, sx, sy, ex, ey, 1.6, FUR_DARK if p.glide else FUR)
+    capsule(ctx, sx, sy, ex, ey, 1.6, FUR_DARK)
+    if not p.glide:
+        capsule(ctx, sx + 0.3, sy - 0.4, ex + 0.3, ey - 0.4, 0.9, FUR)
     if p.gun and not p.glide:
         ctx.save()
         ctx.translate(ex, ey)
@@ -231,7 +289,7 @@ def draw(ctx, p):
         label(ctx, GUN_DARK)
         ctx.fill()
         ctx.restore()
-    ellipse(ctx, ex, ey, 1.6, 1.5, FUR_LIGHT)                   # hand
+    shaded_ellipse(ctx, ex, ey, 1.6, 1.5, FUR_LIGHT, light=False)   # hand
 
 
 def render(p):

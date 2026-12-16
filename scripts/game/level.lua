@@ -1291,34 +1291,15 @@ function L:draw_panel(ms)
   self:draw_party(ms)
 end
 
--- The partner: tag team shows who's waiting (dimmed when knocked out);
--- co-op shows player 2's energy.
+-- Co-op: player 2's energy, top left (the panel shows player 1's).
 function L:draw_party(ms)
-  if self.team then
-    local b = self.team.buddy
-    local id
-    if b.kind == "riff" then
-      local f = require("game.riff").anims.stand
-      id = f and f[1].id
-    else
-      local a = self.anims[self.player_anims[Player.PA.RSTAND]]
-      id = a and a.frames[1] and self.sprites[a.frames[1].sprite]
-    end
-    if id then
-      local w, h = jazz.image_info(id)
-      jazz.rect(3, 3, w + 4, h + 4, 31)
-      jazz.image(id, 5, 5, 0, not self.team.buddy_alive and 13 or nil)
-    end
-  elseif self.mode == "coop" then
-    local p2 = self.players[2]
-    local f = require("game.riff").anims.stand
-    if f then jazz.image(f[1].id, 4, 4) end
-    if p2 and not p2.out then
-      jazz.rect(30, 8, 66, 9, 31)
-      local e = math.max(0, p2.energy)
-      local color = e > 38 and 52 or e > 25 and 75 or 32
-      if e > 0 then jazz.rect(31, 9, e, 7, color) end
-    end
+  if self.mode ~= "coop" then return end
+  local p2 = self.players[2]
+  if p2 and not p2.out then
+    jazz.rect(4, 4, 66, 9, 31)
+    local e = math.max(0, p2.energy)
+    local color = e > 38 and 52 or e > 25 and 75 or 32
+    if e > 0 then jazz.rect(5, 5, e, 7, color) end
   end
 end
 
