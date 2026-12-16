@@ -300,6 +300,8 @@ def draw(ctx, p):
     shaded_ellipse(ctx, ex, ey, 1.6, 1.5, FUR_LIGHT, light=False)   # hand
 
 
+FUR_TEXTURE = True          # hair strands on his fur (fur_texture)
+
 # Riff's face, pixel by pixel (a drawn face this small comes out muddled).
 # Facing right; the column marked by the origin (row 4, col 2 here) sits on
 # the head's centre. W eye white, K pupil, G glint, M snout, N nose,
@@ -335,6 +337,46 @@ def stamp_face(px, p):
                 px[y][x] = FACE_COLOURS[ch]
 
 
+def fur_texture(px):
+    """Hair: short strands slanting down and back (one shade darker), in
+    staggered rows, with the odd lighter fleck, on the inside of every fur
+    and tail area (not its edge, eyes or face)."""
+    src = [row[:] for row in px]
+    for y in range(1, CH - 1):
+        for x in range(1, CW - 1):
+            v = src[y][x]
+            if not (88 <= v <= 94):
+                continue
+            if any(not (88 <= src[y + dy][x + dx] <= 95) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                continue
+            row_shift = (y // 2) * 2 + (y // 2) % 3        # stagger each pair of rows
+            if (x + y + row_shift) % 4 == 0 and y % 2 == 0:
+                px[y][x] = min(95, v + 2)                     # a strand's head...
+                if 88 <= src[y + 1][x - 1] <= 94:
+                    px[y + 1][x - 1] = min(95, src[y + 1][x - 1] + 1)   # ...and its tail, down and back
+            elif (x * 7 + y * 13) % 17 == 0 and v > 88:
+                px[y][x] = v - 1                              # a lighter fleck
+
+
+def fur_tufts(px):
+    """Tufts: single hairs poking out of the fur's outline, up and back
+    (on the tail, the head and the back), every few pixels."""
+    src = [row[:] for row in px]
+    for y in range(1, CH - 1):
+        for x in range(1, CW - 1):
+            v = src[y][x]
+            if not (88 <= v <= 94):
+                continue
+            for dx, dy in ((0, -1), (-1, 0), (-1, -1)):
+                nx, ny = x + dx, y + dy
+                if src[ny][nx] != KEY or (x * 3 + y * 5) % 4:
+                    continue
+                # Only where the outline runs on beyond the tuft (no stray dots).
+                if src[ny + dx][nx - dy] == KEY and src[ny - dx][nx + dy] == KEY:
+                    px[ny][nx] = 93
+                    break
+
+
 def render(p):
     """One frame: (w, h, indices) cropped, and the anchor within it."""
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, CW * SS, CH * SS)
@@ -363,6 +405,9 @@ def render(p):
             elif best == KEY:
                 best = max((kv for kv in votes.items() if kv[0] != KEY), key=lambda kv: kv[1])[0]
             px[y][x] = best
+    if FUR_TEXTURE:
+        fur_texture(px)
+        fur_tufts(px)
     stamp_face(px, p)
     # A dark edge where the sprite meets the background.
     out = [row[:] for row in px]
