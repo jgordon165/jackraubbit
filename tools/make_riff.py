@@ -237,24 +237,29 @@ def draw(ctx, p):
         shaded_ellipse(ctx, hx + ex - p.ears, hy + ey + abs(p.ears) * 0.3, 2.7, 3.2, FUR_DARK if ex < 0 else FUR, -10, light=False)
         ellipse(ctx, hx + ex - p.ears + 0.3, hy + ey + 0.5, 1.3, 1.9, BLUSH if ex > 0 else BELLY_SHADE, -10)
     shaded_ellipse(ctx, hx, hy, 6.9, 6.4, FUR)
+    # Big puffy cheeks, his face turned three-quarters to the player (as
+    # Jazz's is): the near cheek low in front, the far one bulging past the
+    # head's outline.
+    shaded_ellipse(ctx, hx + 6.0, hy + 2.6, 3.0, 2.8, BELLY, light=False)
+    shaded_ellipse(ctx, hx + 2.6, hy + 3.2, 3.8, 3.0, BELLY, light=False)
     stamped = p.spin is None and not p.hurt
     if not stamped:
         shaded_ellipse(ctx, hx + 3.9, hy + 2.9, 2.9, 2.0, BELLY, light=False)   # snout
         ellipse(ctx, hx + 6.3, hy + 2.1, 1.1, 0.9, NOSE)                         # button nose
     # bandana
     ctx.save()
-    ctx.rectangle(hx - 8, hy - 5.2, 16, 2.4)
+    ctx.rectangle(hx - 8, hy - 6.2, 16, 2.4)
     ctx.clip()
     ellipse(ctx, hx, hy, 7.1, 6.6, BAND)
     ctx.restore()
     ctx.save()
-    ctx.rectangle(hx - 8, hy - 5.2, 16, 0.9)
+    ctx.rectangle(hx - 8, hy - 6.2, 16, 0.9)
     ctx.clip()
     ellipse(ctx, hx, hy, 7.1, 6.6, BAND_LIGHT)
     ctx.restore()
     f = p.band
-    poly(ctx, [(hx - 6.0, hy - 4.3), (hx - 11.5, hy - 6.5 - f), (hx - 12.5, hy - 3.5 - f), (hx - 6.5, hy - 2.8)], BAND)
-    poly(ctx, [(hx - 6.0, hy - 3.5), (hx - 10.5, hy - 1.0 + f), (hx - 12.0, hy + 1.0 + f), (hx - 6.5, hy - 2.2)], BAND_DARK)
+    poly(ctx, [(hx - 5.6, hy - 5.3), (hx - 11.5, hy - 7.5 - f), (hx - 12.5, hy - 4.5 - f), (hx - 6.1, hy - 3.8)], BAND)
+    poly(ctx, [(hx - 5.6, hy - 4.5), (hx - 10.5, hy - 2.0 + f), (hx - 12.0, hy + 0.0 + f), (hx - 6.1, hy - 3.2)], BAND_DARK)
     # eyes
     if p.hurt:
         capsule(ctx, hx + 1.2, hy - 1.4, hx + 4.0, hy + 1.0, 0.55, PUPIL)
@@ -305,20 +310,22 @@ FUR_TEXTURE = True          # hair strands on his fur (fur_texture)
 # Riff's face, pixel by pixel (a drawn face this small comes out muddled).
 # Facing right; the column marked by the origin (row 4, col 2 here) sits on
 # the head's centre. W eye white, K pupil, G glint, M snout, N nose,
-# B blush, S the smile's corners, D his open mouth, T his tongue, . leave
-# as drawn. `look` moves the pupils up or down.
+# L the lower lids (between the eyes and the white cheeks), B blush, S the
+# smile's corners, D his open mouth, T his tongue, . leave as drawn. The
+# face is three-quarters to the player, as Jazz's is: both eyes show, the
+# smile spreads across his big cheeks. `look` moves the pupils up or down.
 FACE = [
-    "...WWW...",
-    "..WWKKW..",
-    "..WWKGW.W",
-    "..WWKKW.K",
-    "...WWWMMN",
-    ".B..SDDDS",
-    ".....DTD.",
+    "...WWWW.WW.",
+    "...WWKG.WK.",
+    "...WWKK.WK.",
+    "...LLLL.LL.",
+    "..B.....N.B",
+    "....SDDDDS.",
+    ".....DTTD..",
 ]
-FACE_ORIGIN = (4, 3)        # the head centre's place in FACE (col, row)
+FACE_ORIGIN = (3, 3)        # the head centre's place in FACE (col, row)
 FACE_COLOURS = {"W": EYE, "K": PUPIL, "G": EYE, "M": BELLY, "N": NOSE, "B": BLUSH, "S": FUR_EDGE,
-                "D": FUR_EDGE, "T": BLUSH}
+                "D": FUR_EDGE, "T": BLUSH, "L": FUR_DARK}
 
 
 def stamp_face(px, p):
@@ -336,7 +343,10 @@ def stamp_face(px, p):
                 y += shift
                 if not (0 <= y < CH) or not FACE[r + shift][c] in "WKG" if 0 <= r + shift < len(FACE) else True:
                     continue
-            if 0 <= x < CW and 0 <= y < CH and px[y][x] != KEY:
+            # The far eye may sit on the head's outline (as Jazz's does): it
+            # can draw past the edge; the rest of the face stays on the head.
+            far = c - FACE_ORIGIN[0] >= 5 and ch in "WK"
+            if 0 <= x < CW and 0 <= y < CH and (px[y][x] != KEY or far):
                 px[y][x] = FACE_COLOURS[ch]
 
 
