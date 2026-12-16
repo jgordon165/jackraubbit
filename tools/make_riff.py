@@ -240,8 +240,8 @@ def draw(ctx, p):
     # Big puffy cheeks, his face turned three-quarters to the player (as
     # Jazz's is): the near cheek low in front, the far one bulging past the
     # head's outline.
-    shaded_ellipse(ctx, hx + 6.0, hy + 2.6, 3.0, 2.8, BELLY, light=False)
-    shaded_ellipse(ctx, hx + 2.6, hy + 3.2, 3.8, 3.0, BELLY, light=False)
+    shaded_ellipse(ctx, hx + 6.0, hy + 2.6, 2.6, 2.4, BELLY, light=False)
+    shaded_ellipse(ctx, hx + 2.6, hy + 3.2, 3.3, 2.6, BELLY, light=False)
     stamped = p.spin is None and not p.hurt
     if not stamped:
         shaded_ellipse(ctx, hx + 3.9, hy + 2.9, 2.9, 2.0, BELLY, light=False)   # snout
@@ -310,22 +310,22 @@ FUR_TEXTURE = True          # hair strands on his fur (fur_texture)
 # Riff's face, pixel by pixel (a drawn face this small comes out muddled).
 # Facing right; the column marked by the origin (row 4, col 2 here) sits on
 # the head's centre. W eye white, K pupil, G glint, M snout, N nose,
-# L the lower lids (between the eyes and the white cheeks), B blush, S the
-# smile's corners, D his open mouth, T his tongue, . leave as drawn. The
-# face is three-quarters to the player, as Jazz's is: both eyes show, the
-# smile spreads across his big cheeks. `look` moves the pupils up or down.
+# F fur framing the eyes (so they don't run into the white cheeks), B
+# blush, S his little "w" smile (D open mouth, T tongue and L lids for other
+# faces), . leave as drawn. The face is three-quarters to the player, as
+# Jazz's is: both big round eyes show, looking the same way. `look` moves the pupils up or down.
 FACE = [
-    "...WWWW.WW.",
-    "...WWKG.WK.",
-    "...WWKK.WK.",
-    "...LLLL.LL.",
-    "..B.....N.B",
-    "....SDDDDS.",
-    ".....DTTD..",
+    "....WW..W..",
+    "...WKGW.WK.",
+    "...WKKW.WK.",
+    "...WKKW.WK.",
+    "...FWWF.WF.",
+    "..B.FS.SFB.",
+    "......S....",
 ]
 FACE_ORIGIN = (3, 3)        # the head centre's place in FACE (col, row)
 FACE_COLOURS = {"W": EYE, "K": PUPIL, "G": EYE, "M": BELLY, "N": NOSE, "B": BLUSH, "S": FUR_EDGE,
-                "D": FUR_EDGE, "T": BLUSH, "L": FUR_DARK}
+                "D": FUR_EDGE, "T": BLUSH, "L": FUR_DARK, "F": FUR}
 
 
 def stamp_face(px, p):
