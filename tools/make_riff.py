@@ -305,17 +305,20 @@ FUR_TEXTURE = True          # hair strands on his fur (fur_texture)
 # Riff's face, pixel by pixel (a drawn face this small comes out muddled).
 # Facing right; the column marked by the origin (row 4, col 2 here) sits on
 # the head's centre. W eye white, K pupil, G glint, M snout, N nose,
-# B blush, S smile, . leave as drawn. `look` moves the pupils up or down.
+# B blush, S the smile's corners, D his open mouth, T his tongue, . leave
+# as drawn. `look` moves the pupils up or down.
 FACE = [
     "...WWW...",
     "..WWKKW..",
     "..WWKGW.W",
     "..WWKKW.K",
     "...WWWMMN",
-    ".B...MSM.",
+    ".B..SDDDS",
+    ".....DTD.",
 ]
-FACE_ORIGIN = (2, 3)        # the head centre's place in FACE (col, row)
-FACE_COLOURS = {"W": EYE, "K": PUPIL, "G": EYE, "M": BELLY, "N": NOSE, "B": BLUSH, "S": FUR_EDGE}
+FACE_ORIGIN = (4, 3)        # the head centre's place in FACE (col, row)
+FACE_COLOURS = {"W": EYE, "K": PUPIL, "G": EYE, "M": BELLY, "N": NOSE, "B": BLUSH, "S": FUR_EDGE,
+                "D": FUR_EDGE, "T": BLUSH}
 
 
 def stamp_face(px, p):
